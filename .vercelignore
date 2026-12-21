@@ -1,0 +1,15 @@
+# O site é só a pasta public/ (HTML/CSS/JS estáticos). O resto do repositório
+# é ferramenta de desenvolvimento local e não precisa subir para a Vercel.
+node_modules
+scripts
+test-pdfs
+data
+lib
+server.mjs
+README.md
+package.json
+package-lock.json
+.codebase-memory
+.git
+.vercel
+.env.local

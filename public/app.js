@@ -1971,12 +1971,15 @@ let appBuild = null;
 let updatePrompted = false;
 let lastBuildCheck = 0;
 
+// A versão dos arquivos vem do próprio site:
+//  • servidor local (server.mjs): cabeçalho X-Reflow-Build, um hash dos arquivos do app;
+//  • hospedagem estática (Vercel): ETag/Last-Modified do index.html.
+// Assim funciona nos dois lugares sem nenhuma rota de API.
 async function fetchBuild() {
   try {
-    const res = await fetch('/api/health', { cache: 'no-store' });
+    const res = await fetch('/', { method: 'HEAD', cache: 'no-store' });
     if (!res.ok) return null;
-    const data = await res.json();
-    return typeof data?.build === 'string' ? data.build : null;
+    return res.headers.get('x-reflow-build') || res.headers.get('etag') || res.headers.get('last-modified') || null;
   } catch {
     return null;
   }

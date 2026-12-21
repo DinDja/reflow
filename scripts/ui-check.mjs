@@ -417,18 +417,51 @@ try {
   check('configurações de leitura persistiram', resumed.fontSize === '22px' && resumed.theme === 'light', `${resumed.fontSize} ${resumed.theme}`);
 
   // -------------------------------------------------------------------------
-  // 7. EPUB (POST /api/epub com o documento do IndexedDB) e botão de tema
+  // 7. EPUB gerado no próprio navegador (sem servidor) e botão de tema
   // -------------------------------------------------------------------------
-  const epubResponses = [];
-  const onResponse = (res) => {
-    if (res.url().endsWith('/api/epub')) epubResponses.push({ status: res.status(), type: res.headers()['content-type'] });
-  };
-  page.on('response', onResponse);
+  await page.evaluate(() => {
+    window.__epub = { blobs: [], download: null };
+    const origCreate = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob) => {
+      window.__epub.blobs.push(blob);
+      return origCreate(blob);
+    };
+    const origClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.download) window.__epub.download = { name: this.download, href: String(this.href).slice(0, 5) };
+      window.__epub.downloads = (window.__epub.downloads || 0) + 1;
+      // Não dispara o download de verdade no teste; só registra o clique.
+      if (this.download) return;
+      return origClick.call(this);
+    };
+  });
   await page.click('#epub-btn');
-  await wait(900);
-  page.off('response', onResponse);
+  await page.waitForFunction(
+    () => window.__epub?.blobs?.some((b) => b.type === 'application/epub+zip') && document.querySelector('#toast')?.classList.contains('is-visible'),
+    { timeout: 15000 },
+  ).catch(() => {});
+  await wait(350);
+  const epub = await page.evaluate(async () => {
+    const blob = window.__epub?.blobs?.find((b) => b.type === 'application/epub+zip');
+    if (!blob) return null;
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const head = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 60000)));
+    return {
+      type: blob.type,
+      size: blob.size,
+      magic: String.fromCharCode(bytes[0], bytes[1]),
+      stored: bytes[8] === 0 && bytes[9] === 0, // mimetype sem compressão (método 0)
+      hasMimetype: head.includes('application/epub+zip') || head.includes('mimetype'),
+      hasOpf: head.includes('OEBPS/content.opf'),
+      download: window.__epub.download,
+    };
+  });
   const toast = await page.evaluate(() => ({ text: document.querySelector('#toast').textContent, visible: document.querySelector('#toast').classList.contains('is-visible') }));
-  check('EPUB gerado pelo servidor a partir do IndexedDB', epubResponses.some((r) => r.status === 200 && /epub\+zip/.test(r.type)), JSON.stringify(epubResponses));
+  check(
+    'EPUB gerado no navegador a partir do IndexedDB (zip válido, sem servidor)',
+    Boolean(epub) && epub.type === 'application/epub+zip' && epub.magic === 'PK' && epub.size > 3000 && epub.stored && epub.hasMimetype && epub.hasOpf && epub.download?.name === 'a-arte-de-ler-no-celular.epub' && epub.download?.href === 'blob:',
+    JSON.stringify(epub),
+  );
   check('toast do EPUB exibido', toast.visible && /EPUB baixado/.test(toast.text), JSON.stringify(toast));
 
   // -------------------------------------------------------------------------

@@ -29,7 +29,17 @@ try {
 const BUILD = await computeBuild();
 async function computeBuild() {
   const hash = createHash('sha1');
-  for (const name of ['index.html', 'styles.css', 'app.js', 'cover.js', 'db.js']) {
+  for (const name of [
+    'index.html',
+    'styles.css',
+    'app.js',
+    'cover.js',
+    'db.js',
+    'extract.js',
+    'extract-core.js',
+    'epub.js',
+    'vendor/fflate.mjs',
+  ]) {
     try {
       const info = await stat(path.join(PUBLIC_DIR, name));
       hash.update(`${name}:${Math.round(info.mtimeMs)}:${info.size}|`);
@@ -58,7 +68,10 @@ app.get('/.well-known/appspecific/com.chrome.devtools.json', (_req, res) => {
 app.use(
   express.static(PUBLIC_DIR, {
     extensions: ['html'],
-    setHeaders: (res) => res.setHeader('Cache-Control', 'no-store'),
+    setHeaders: (res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Reflow-Build', BUILD);
+    },
   }),
 );
 
