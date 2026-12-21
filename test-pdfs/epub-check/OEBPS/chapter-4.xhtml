@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="pt-BR" lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <title>O caminho do PDF ao livro</title>
+  <link rel="stylesheet" type="text/css" href="style.css"/>
+</head>
+<body>
+  <section id="chapter-4">
+    <p class="label">C A P Í T U L O 3</p>
+    <h1>O caminho do PDF ao livro</h1>
+    <p>O primeiro passo é extrair. Um PDF comum não é uma imagem: ele carrega os caracteres e as coordenadas de cada pedaço de texto. Um leitor como o PDF.js, da Mozilla, consegue devolver essas peças com posição, tamanho de fonte e largura. A partir daí começa um trabalho de arqueologia: reconstruir a ordem de leitura que o autor tinha em mente.</p>
+    <p>O segundo passo é limpar. Cabeçalhos que se repetem em todas as páginas, números de página, marcas d’água e notas de rodapé precisam ser separados do corpo do texto. Depois vêm as decisões delicadas: juntar linhas quebradas, desfazer a hifenização no fim da linha e descobrir onde um parágrafo termina. Nenhuma dessas pistas é perfeita sozinha; o segredo é combiná-las.</p>
+    <p>O terceiro passo é estruturar. Títulos maiores que o corpo viram capítulos; linhas em caixa alta e curtas podem ser subtítulos; o resto vira parágrafo. Com essa estrutura em mãos, é fácil gerar dois produtos: uma página de leitura que se ajusta ao navegador e um arquivo EPUB, o formato aberto que Kindle, Apple Books e praticamente todos os leitores digitais entendem.</p>
+  </section>
+</body>
+</html>

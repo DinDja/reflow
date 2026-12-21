@@ -1,0 +1,67 @@
+@charset "utf-8";
+
+html, body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  line-height: 1.6;
+  text-align: justify;
+  overflow-wrap: break-word;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+}
+
+p {
+  margin: 0 0 0.65em;
+  text-indent: 1.4em;
+  orphans: 2;
+  widows: 2;
+}
+
+p.label + p,
+p.label + h1,
+p.label + h2,
+h1 + p,
+h2 + p,
+h3 + p,
+p:first-child {
+  text-indent: 0;
+}
+
+h1, h2, h3, p.label {
+  text-align: left;
+  hyphens: none;
+  -webkit-hyphens: none;
+}
+
+h1 {
+  font-size: 1.6em;
+  line-height: 1.2;
+  margin: 1.2em 0 0.9em;
+  page-break-before: always;
+}
+
+h2 {
+  font-size: 1.25em;
+  line-height: 1.25;
+  margin: 1.4em 0 0.6em;
+}
+
+h3 {
+  font-size: 1.08em;
+  margin: 1.2em 0 0.45em;
+}
+
+p.label {
+  font-family: sans-serif;
+  font-size: 0.72em;
+  font-weight: bold;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #b45309;
+  margin: 1.2em 0 0.35em;
+  text-indent: 0;
+}

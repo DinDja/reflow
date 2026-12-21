@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f3ea">
+  <meta name="description" content="Reflow — leitor pessoal de PDFs com estante local.">
+  <title>Reflow — minha estante</title>
+  <script>
+    // Aplica o tema salvo antes do CSS pintar a página (evita "flash" claro→escuro).
+    try {
+      var savedSettings = JSON.parse(localStorage.getItem('reflow.settings.v1') || '{}');
+      if (savedSettings && ['light', 'sepia', 'dark'].indexOf(savedSettings.theme) !== -1) {
+        document.documentElement.dataset.theme = savedSettings.theme;
+      }
+    } catch (e) {}
+  </script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23b45309'/%3E%3Cpath d='M8 11h16M8 16h11M8 21h7' stroke='%23fff7ea' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-view="home">
+
+  <!-- Sprite de ícones -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19.5 12h-15M10.5 18l-6-6 6-6"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.2 6h.01M4.2 12h.01M4.2 18h.01" stroke-width="2.2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.2-4.2M12 15l4.2-4.2M5 20h14"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5l5 5 10-11"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V5.2c0-.7.5-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2V7M6.5 7l.9 11.4c.1 1 .9 1.6 1.9 1.6h5.4c1 0 1.8-.6 1.9-1.6L17.5 7M10 11v5.5M14 11v5.5"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C10.6 5.2 8.6 4.5 6.5 4.5H4v14h2.5c2.1 0 4.1.7 5.5 2 1.4-1.3 3.4-2 5.5-2H20v-14h-2.5c-2.1 0-4.1.7-5.5 2zM12 6.5v14"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.1"/><path d="M12 2.6v2.2M12 19.2v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.6 12h2.2M19.2 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.2 14.2A8.3 8.3 0 0 1 9.8 3.8a8.4 8.4 0 1 0 10.4 10.4z"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.2"/><circle cx="8.6" cy="9.8" r="1.5"/><path d="M4 16.4l4.6-4a1.4 1.4 0 0 1 1.8 0l3.2 2.8 2.2-1.9a1.4 1.4 0 0 1 1.8 0L20 15.6"/></symbol>
+  </svg>
+
+  <!-- ===================== HOME / ESTANTE ===================== -->
+  <div id="home-view" class="view home-view">
+    <header class="site-header">
+      <a class="brand" href="#" id="brand-link" aria-label="Reflow — início">
+        <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
+          <rect x="1" y="1" width="26" height="26" rx="8"></rect>
+          <path class="brand-lines" d="M7.5 9.5h13M7.5 14h9.5M7.5 18.5h6.5"></path>
+        </svg>
+        <span class="brand-name">Reflow</span>
+      </a>
+      <div class="header-actions">
+        <button type="button" class="icon-btn theme-toggle" data-theme-toggle aria-label="Mudar para o tema escuro" title="Alternar tema claro / escuro">
+          <svg class="icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
+          <svg class="icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="library is-empty" id="library">
+      <section class="upload-panel" id="upload-card" aria-label="Adicionar PDF">
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Escolher um arquivo PDF para adicionar à estante">
+          <input type="file" id="file-input" accept="application/pdf,.pdf" hidden>
+          <svg class="drop-svg" viewBox="0 0 48 56" aria-hidden="true">
+            <path d="M9 2.5h20l10 10V49a4.5 4.5 0 0 1-4.5 4.5h-25A4.5 4.5 0 0 1 5 49V7A4.5 4.5 0 0 1 9.5 2.5z" fill="currentColor" opacity=".07"></path>
+            <path d="M9 2.5h20l10 10V49a4.5 4.5 0 0 1-4.5 4.5h-25A4.5 4.5 0 0 1 5 49V7A4.5 4.5 0 0 1 9.5 2.5z" fill="none" stroke="currentColor" stroke-width="2"></path>
+            <path d="M29 2.5v10h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+            <text x="24" y="36" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="800" letter-spacing=".4" fill="currentColor">PDF</text>
+          </svg>
+          <span class="drop-copy">
+            <span class="drop-title">Arraste seu PDF aqui</span>
+            <span class="drop-sub">ou toque para escolher · até 80 MB</span>
+          </span>
+          <span class="drop-cta">Escolher PDF</span>
+        </div>
+
+        <div class="upload-foot">
+          <button type="button" class="link-btn" id="sample-btn">Usar o PDF de exemplo</button>
+          <span class="upload-privacy">Processado localmente · salvo no navegador</span>
+        </div>
+
+        <div class="inline-error" id="upload-error" role="alert" hidden></div>
+      </section>
+
+      <section class="shelf" id="shelf-section" hidden aria-labelledby="shelf-title">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Biblioteca local</p>
+            <h2 id="shelf-title">Minha estante <span class="shelf-count" id="shelf-count"></span></h2>
+          </div>
+          <button type="button" class="link-btn" id="clear-shelf">Limpar estante</button>
+        </div>
+        <div class="shelf-grid" id="shelf-list"></div>
+      </section>
+    </main>
+
+    <!-- PDF escolhido para gerar a capa original de um livro que está sem capa -->
+    <input type="file" id="cover-input" accept="application/pdf,.pdf" hidden>
+  </div>
+
+  <!-- ===================== LEITOR ===================== -->
+  <div id="reader-view" class="view reader-view" hidden>
+    <header class="reader-bar" id="reader-bar">
+      <div class="reader-bar-inner">
+        <button type="button" class="icon-btn bar-back" id="back-btn" aria-label="Voltar à estante">
+          <svg aria-hidden="true"><use href="#i-back"></use></svg>
+          <span class="btn-label">Estante</span>
+        </button>
+        <div class="reader-bar-title" id="reader-bar-title"></div>
+        <div class="reader-actions">
+          <button type="button" class="icon-btn" id="toc-btn" aria-label="Abrir sumário" aria-haspopup="dialog">
+            <svg aria-hidden="true"><use href="#i-list"></use></svg>
+            <span class="btn-label">Sumário</span>
+          </button>
+          <button type="button" class="icon-btn" id="settings-btn" aria-label="Ajustar aparência da leitura" aria-haspopup="dialog">
+            <span class="aa-glyph" aria-hidden="true">Aa</span>
+          </button>
+          <button type="button" class="icon-btn" id="epub-btn" aria-label="Baixar arquivo EPUB">
+            <svg aria-hidden="true"><use href="#i-download"></use></svg>
+            <span class="btn-label">EPUB</span>
+          </button>
+          <button type="button" class="icon-btn theme-toggle" data-theme-toggle aria-label="Mudar para o tema escuro" title="Alternar tema claro / escuro">
+            <svg class="icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
+            <svg class="icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
+          </button>
+        </div>
+      </div>
+      <div class="progress-track" aria-hidden="true"><div class="progress-fill" id="progress-fill"></div></div>
+    </header>
+
+    <div class="reader-body">
+      <div class="reader-viewport" id="reader-viewport" tabindex="-1" aria-label="Página do livro">
+        <div class="reader-stage" id="reader-stage">
+          <article id="reader-flow" class="reader-flow" lang="pt-BR"></article>
+        </div>
+      </div>
+
+      <nav class="reader-pager" id="reader-pager" aria-label="Virar página">
+        <button type="button" class="pager-btn" id="prev-page" aria-label="Página anterior">
+          <svg aria-hidden="true"><use href="#i-back"></use></svg>
+          <span class="pager-label">Anterior</span>
+        </button>
+        <div class="pager-status">
+          <span class="pager-indicator" id="page-indicator" aria-live="polite">Página 1 de 1</span>
+          <span class="pager-hint" id="page-hint">0% do livro</span>
+        </div>
+        <button type="button" class="pager-btn pager-btn--next" id="next-page" aria-label="Próxima página">
+          <span class="pager-label">Próxima</span>
+          <svg aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- ===================== SUMÁRIO ===================== -->
+  <div class="scrim" id="toc-scrim" hidden></div>
+  <aside class="toc-drawer" id="toc-drawer" role="dialog" aria-modal="true" aria-labelledby="toc-title" hidden>
+    <div class="drawer-head">
+      <div>
+        <p class="drawer-kicker">Neste documento</p>
+        <h2 id="toc-title">Sumário</h2>
+      </div>
+      <button type="button" class="icon-btn" id="toc-close" aria-label="Fechar sumário">
+        <svg aria-hidden="true"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <nav class="toc-list" id="toc-list" aria-label="Capítulos"></nav>
+  </aside>
+
+  <!-- ===================== APARÊNCIA ===================== -->
+  <div class="scrim" id="settings-scrim" hidden></div>
+  <section class="settings-sheet" id="settings-sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+    <div class="sheet-head">
+      <div>
+        <p class="drawer-kicker">Leitura do seu jeito</p>
+        <h2 id="settings-title">Aparência</h2>
+      </div>
+      <button type="button" class="icon-btn" id="settings-close" aria-label="Fechar aparência">
+        <svg aria-hidden="true"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+
+    <div class="setting-row setting-row-inline">
+      <div>
+        <span class="setting-label" id="size-label">Tamanho do texto</span>
+        <span class="setting-hint" id="size-hint">20 px</span>
+      </div>
+      <div class="stepper" role="group" aria-labelledby="size-label">
+        <button type="button" class="icon-btn" id="font-minus" aria-label="Diminuir tamanho do texto">
+          <svg aria-hidden="true"><use href="#i-minus"></use></svg>
+        </button>
+        <button type="button" class="stepper-value" id="font-value" aria-label="Tamanho do texto: 20 pixels. Toque para restaurar.">Aa</button>
+        <button type="button" class="icon-btn" id="font-plus" aria-label="Aumentar tamanho do texto">
+          <svg aria-hidden="true"><use href="#i-plus"></use></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="setting-row">
+      <span class="setting-label" id="leading-label">Entrelinha</span>
+      <div class="segmented" id="leading-control" role="group" aria-labelledby="leading-label">
+        <button type="button" data-leading="1.45">Compacta</button>
+        <button type="button" data-leading="1.65">Padrão</button>
+        <button type="button" data-leading="1.9">Ampla</button>
+      </div>
+    </div>
+
+    <div class="setting-row">
+      <span class="setting-label" id="font-family-label">Fonte</span>
+      <div class="segmented" id="font-control" role="group" aria-labelledby="font-family-label">
+        <button type="button" data-font="serif"><span class="seg-preview seg-serif">Aa</span>Serifa</button>
+        <button type="button" data-font="sans"><span class="seg-preview seg-sans">Aa</span>Sem serifa</button>
+      </div>
+    </div>
+
+    <div class="setting-row">
+      <span class="setting-label" id="theme-label">Tema</span>
+      <div class="theme-swatches" id="theme-control" role="group" aria-labelledby="theme-label">
+        <button type="button" class="swatch swatch-light" data-theme="light"><span class="swatch-aa">Aa</span><span class="swatch-name">Claro</span></button>
+        <button type="button" class="swatch swatch-sepia" data-theme="sepia"><span class="swatch-aa">Aa</span><span class="swatch-name">Sépia</span></button>
+        <button type="button" class="swatch swatch-dark" data-theme="dark"><span class="swatch-aa">Aa</span><span class="swatch-name">Escuro</span></button>
+      </div>
+    </div>
+
+    <button type="button" class="btn btn-ghost btn-block" id="settings-reset">Restaurar padrão</button>
+  </section>
+
+  <!-- ===================== PROCESSANDO ===================== -->
+  <div class="processing" id="processing" role="status" aria-live="polite" hidden>
+    <div class="processing-card">
+      <div class="processing-anim" aria-hidden="true">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <p class="processing-title">Preparando seu livro…</p>
+      <ul class="processing-steps" id="processing-steps">
+        <li data-step="0"><i></i>Lendo o PDF</li>
+        <li data-step="1"><i></i>Removendo cabeçalhos e rodapés</li>
+        <li data-step="2"><i></i>Montando parágrafos e capítulos</li>
+        <li data-step="3"><i></i>Quase lá…</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <noscript>
+    <div class="noscript">O Reflow precisa de JavaScript para converter e exibir os PDFs.</div>
+  </noscript>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>
