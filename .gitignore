@@ -3,3 +3,6 @@ data/
 test-pdfs/shots/
 test-pdfs/fake.pdf
 *.log
+
+.vercel
+.env*

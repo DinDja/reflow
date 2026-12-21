@@ -10,11 +10,19 @@ import { buildEpub } from './lib/epub.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_DIR = path.join(__dirname, 'data', 'docs');
-const PDFJS_DIR = path.join(__dirname, 'node_modules', 'pdfjs-dist', 'legacy', 'build');
 const PORT = Number(process.env.PORT) || 4173;
 const MAX_UPLOAD_MB = 80;
 
-await mkdir(DATA_DIR, { recursive: true });
+// A pasta de dados é opcional: em ambientes somente leitura (ex.: função
+// serverless) o servidor continua de pé; só não guarda cópias no disco.
+// O navegador guarda os livros no IndexedDB de qualquer forma.
+let canPersistDocs = true;
+try {
+  await mkdir(DATA_DIR, { recursive: true });
+} catch (err) {
+  canPersistDocs = false;
+  console.warn('[dados] pasta de documentos indisponível:', err?.code || err?.message);
+}
 
 // Identificador da versão dos arquivos do cliente. Muda quando o servidor é
 // reiniciado com arquivos novos, e o app aberto oferece recarregar a página.
@@ -44,10 +52,9 @@ app.get('/.well-known/appspecific/com.chrome.devtools.json', (_req, res) => {
   res.status(204).end();
 });
 
-// PDF.js para o navegador (usado só para desenhar a capa dos livros na estante).
-app.use('/vendor/pdfjs', express.static(PDFJS_DIR, { maxAge: '7d', immutable: true }));
-
 // Arquivos do app sempre revalidados: um F5 nunca fica com JS/CSS velho em cache.
+// Inclui o PDF.js do navegador em public/vendor/pdfjs (cópia do pacote instalado;
+// nada vem de CDN) e o fflate usado para gerar EPUB no navegador.
 app.use(
   express.static(PUBLIC_DIR, {
     extensions: ['html'],
@@ -103,7 +110,13 @@ async function handleConvert(req, res) {
   doc.id = id;
   doc.createdAt = new Date().toISOString();
   doc.filename = decodeName(file.originalname || '');
-  await writeFile(path.join(DATA_DIR, `${id}.json`), JSON.stringify(doc), 'utf8');
+  if (canPersistDocs) {
+    try {
+      await writeFile(path.join(DATA_DIR, `${id}.json`), JSON.stringify(doc), 'utf8');
+    } catch (err) {
+      console.warn('[convert] não foi possível guardar o documento no servidor:', err?.code || err?.message);
+    }
+  }
 
   res.json(doc);
 }
@@ -188,7 +201,7 @@ async function loadDoc(id) {
     const raw = await readFile(path.join(DATA_DIR, `${id}.json`), 'utf8');
     return JSON.parse(raw);
   } catch (err) {
-    if (err?.code === 'ENOENT') return null;
+    if (err?.code === 'ENOENT' || err?.code === 'EROFS' || err?.code === 'EACCES') return null;
     throw err;
   }
 }

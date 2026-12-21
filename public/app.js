@@ -2,9 +2,13 @@
 //
 // Peças principais:
 //   • Estante: livros (texto + capa) guardados no IndexedDB (./db.js)
+//   • Extração: texto e blocos saem do PDF no próprio navegador (./extract.js)
 //   • Capa: 1ª página do PDF desenhada no canvas com PDF.js (./cover.js)
+//   • EPUB: gerado no navegador a partir do IndexedDB (./epub.js)
 //   • Leitor: texto fluido em colunas CSS; cada coluna é uma página, virada
 //     por botões, teclado (← →) ou deslize.
+//
+// Tudo roda no aparelho: nenhum PDF nem texto sai do navegador.
 
 import * as db from './db.js';
 import { renderCover } from './cover.js';
@@ -1629,25 +1633,37 @@ function clearProcessingTimers() {
   state.processingTimers = [];
 }
 
+/** Marca o passo `active` como atual e os anteriores como concluídos. */
+function setProcessingStep(active) {
+  $$('li', els.processingSteps).forEach((li, index) => {
+    li.classList.toggle('is-done', index < active);
+    li.classList.toggle('is-active', index === active);
+    const label = li.querySelector('span');
+    if (label && li.dataset.label) label.textContent = li.dataset.label;
+  });
+}
+
+/** Mostra o andamento real da leitura do PDF ("Lendo o PDF — 12 de 300"). */
+function setProcessingProgress(page, total) {
+  const label = els.processingSteps?.querySelector('li[data-step="0"] span');
+  if (!label) return;
+  if (!label.dataset.base) label.dataset.base = label.textContent.trim();
+  label.textContent = total > 0 ? `${label.dataset.base} — ${page} de ${total}` : label.dataset.base;
+}
+
 function startProcessing() {
   clearProcessingTimers();
-  const steps = $$('li', els.processingSteps);
-  steps.forEach((li, index) => {
-    li.classList.toggle('is-active', index === 0);
-    li.classList.remove('is-done');
+  $$('li', els.processingSteps).forEach((li) => {
+    const label = li.querySelector('span');
+    if (label) {
+      if (!li.dataset.label) li.dataset.label = label.textContent.trim();
+      label.textContent = li.dataset.label;
+    }
+    li.classList.remove('is-done', 'is-active');
   });
+  setProcessingStep(0);
   els.processing.hidden = false;
   els.root.classList.add('no-scroll');
-
-  let stepIndex = 0;
-  const interval = setInterval(() => {
-    if (stepIndex >= steps.length - 1) return;
-    steps[stepIndex].classList.remove('is-active');
-    steps[stepIndex].classList.add('is-done');
-    stepIndex += 1;
-    steps[stepIndex].classList.add('is-active');
-  }, 850);
-  state.processingTimers.push(interval);
 }
 
 function stopProcessing() {
@@ -1667,6 +1683,42 @@ async function finishProcessing() {
   if (!anyPanelOpen()) els.root.classList.remove('no-scroll');
 }
 
+const UUID_FALLBACK = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx';
+function newBookId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return UUID_FALLBACK.replace(/[xy]/g, (ch) => {
+    const r = (Math.random() * 16) | 0;
+    return (ch === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
+/** Confere a assinatura "%PDF-" nos primeiros 1 KB (mesma checagem que o servidor fazia). */
+function looksLikePdf(buffer) {
+  const bytes = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 1024));
+  for (let i = 0; i <= bytes.length - 5; i++) {
+    if (
+      bytes[i] === 0x25 && // %
+      bytes[i + 1] === 0x50 && // P
+      bytes[i + 2] === 0x44 && // D
+      bytes[i + 3] === 0x46 && // F
+      bytes[i + 4] === 0x2d // -
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function friendlyExtractError(code) {
+  if (code === 'PASSWORD') {
+    return 'Este PDF está protegido por senha. Remova a proteção e tente de novo.';
+  }
+  if (code === 'NO_TEXT') {
+    return 'Este PDF não tem texto selecionável — parece ser digitalizado (só imagens). Para esse caso seria preciso OCR, que ainda não está incluído.';
+  }
+  return 'Não foi possível abrir o arquivo. Ele pode estar corrompido ou não ser um PDF de verdade.';
+}
+
 async function convertFile(file) {
   const problem = validateFile(file);
   if (problem) {
@@ -1676,17 +1728,50 @@ async function convertFile(file) {
   showUploadError('');
   startProcessing();
 
-  const form = new FormData();
-  form.append('pdf', file, file.name || 'documento.pdf');
-
   try {
-    const res = await fetch('/api/convert', { method: 'POST', body: form });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Não foi possível converter este PDF.');
+    // A extração acontece aqui, no navegador: o PDF não é enviado a servidor nenhum.
+    let extractDocument;
+    try {
+      ({ extractDocument } = await import('./extract.js'));
+    } catch (err) {
+      console.error('[converter] falha ao carregar o leitor de PDF:', err);
+      throw new Error('Não foi possível carregar o leitor de PDF. Recarregue a página e tente de novo.');
+    }
+
+    const buffer = await file.arrayBuffer();
+    if (!looksLikePdf(buffer)) {
+      throw new Error('O arquivo enviado não parece ser um PDF.');
+    }
+
+    let doc;
+    try {
+      doc = await extractDocument(buffer, {
+        filename: file.name || '',
+        onProgress: (page, total) => setProcessingProgress(page, total),
+      });
+    } catch (err) {
+      if (err?.code === 'PASSWORD' || err?.code === 'INVALID_PDF' || err?.code === 'NO_TEXT') {
+        throw new Error(friendlyExtractError(err.code));
+      }
+      console.error('[converter] falha ao extrair:', err);
+      throw new Error('Algo deu errado ao ler este PDF. Tente novamente com outro arquivo.');
+    }
+
+    if (!doc?.stats || doc.stats.chars < 200) {
+      throw new Error(
+        'Quase não há texto neste PDF — ele parece ser escaneado (só imagens). Para esse caso seria preciso OCR, que ainda não está incluído.',
+      );
+    }
+
+    doc.id = newBookId();
+    doc.createdAt = new Date().toISOString();
+    doc.filename = file.name || '';
+
+    setProcessingStep(3);
     await finishProcessing();
 
     const now = Date.now();
-    const book = { id: data.id, addedAt: now, updatedAt: now, cover: null, doc: data };
+    const book = { id: doc.id, addedAt: now, updatedAt: now, cover: null, doc };
     try {
       await db.putBook(book);
     } catch (err) {
@@ -1706,11 +1791,7 @@ async function convertFile(file) {
     });
   } catch (err) {
     stopProcessing();
-    const message =
-      err instanceof TypeError
-        ? 'Não foi possível falar com o servidor local. Verifique se o Reflow ainda está rodando no terminal.'
-        : err.message || 'Não foi possível converter este PDF.';
-    showUploadError(message);
+    showUploadError(err?.message || 'Não foi possível converter este PDF.');
   }
 }
 
@@ -1827,16 +1908,10 @@ async function downloadEpub() {
   if (!book || !book.doc) return;
   els.epubBtn.disabled = true;
   try {
-    const res = await fetch('/api/epub', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ doc: book.doc }),
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(data.error || 'Não foi possível gerar o EPUB.');
-    }
-    const blob = await res.blob();
+    // O EPUB é montado aqui mesmo, com o documento do IndexedDB — sem servidor.
+    await wait(20);
+    const { buildEpub } = await import('./epub.js');
+    const blob = new Blob([buildEpub(book.doc)], { type: 'application/epub+zip' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1849,11 +1924,8 @@ async function downloadEpub() {
 
     showToast('EPUB baixado. No Kindle, use “Enviar para Kindle”; no iPhone, abra no Apple Books.', 6000);
   } catch (err) {
-    const message =
-      err instanceof TypeError
-        ? 'Não foi possível falar com o servidor local para gerar o EPUB.'
-        : err.message || 'Não foi possível gerar o EPUB.';
-    showToast(message, 5000);
+    console.error('[epub] falha ao gerar:', err);
+    showToast(err?.message || 'Não foi possível gerar o EPUB.', 5000);
   } finally {
     els.epubBtn.disabled = false;
   }
