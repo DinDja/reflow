@@ -6,7 +6,7 @@
 // no Node — veja public/extract-core.js.
 
 import * as pdfjsLib from '/vendor/pdfjs/pdf.min.mjs';
-import { extractDocument as extractWithPdfjs } from './extract-core.js';
+import { extractDocument as extractWithPdfjs } from './extract-core.js?v=4';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
 

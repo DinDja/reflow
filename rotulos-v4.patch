@@ -1,0 +1,70 @@
+--- a/public/extract-core.js
++++ b/public/extract-core.js
+@@ -177,7 +177,10 @@
+         if (text && prevEnd != null) {
+           const gap = part.x - prevEnd;
+           if (gap > Math.max(0.2, part.size * 0.03) && !/\s$/.test(text) && !/^\s/.test(part.str)) {
+-            text += ' ';
++            // Vão largo = fronteira de palavra mesmo em texto espaçado letra a
++            // letra ("B A I X E" + vão + "L I V R O S"): marca com espaço duplo
++            // para o normalizeText saber onde a palavra termina.
++            text += gap > part.size * 0.55 ? '  ' : ' ';
+           }
+         }
+         text += part.str;
+@@ -213,7 +216,24 @@
+   '\uFEFF': '',
+ };
+ 
++
++// Texto com tracking largo chega letra a letra: "F I C H A  T É C N I C A"
++// (espaço duplo = fronteira de palavra, marcado em linesFromGlyphs).
++// Junta as letras de cada palavra: "FICHA TÉCNICA".
++function despaceLetters(text) {
++  const tokens = text.trim().split(/\s+/).filter(Boolean);
++  if (tokens.length < 4) return text;
++  const singles = tokens.filter((t) => Array.from(t).length === 1).length;
++  if (singles / tokens.length < 0.6) return text;
++  return text
++    .trim()
++    .split(/ {2,}/)
++    .map((word) => word.replace(/\s+/g, ''))
++    .join(' ');
++}
++
+ function normalizeText(text) {
++  text = despaceLetters(text);
+   const cleaned = text
+     .replace(/[\uFB00-\uFB06\u00AD\u200B-\u200D\uFEFF]/g, (ch) => LIGATURES[ch] ?? '')
+     .replace(/\u00A0/g, ' ')
+--- a/public/extract.js
++++ b/public/extract.js
+@@ -6,7 +6,7 @@
+ // no Node — veja public/extract-core.js.
+ 
+ import * as pdfjsLib from '/vendor/pdfjs/pdf.min.mjs';
+-import { extractDocument as extractWithPdfjs } from './extract-core.js?v=3';
++import { extractDocument as extractWithPdfjs } from './extract-core.js?v=4';
+ 
+ pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+ 
+--- a/public/app.js
++++ b/public/app.js
+@@ -1732,7 +1732,7 @@
+     // A extração acontece aqui, no navegador: o PDF não é enviado a servidor nenhum.
+     let extractDocument;
+     try {
+-      ({ extractDocument } = await import('./extract.js?v=3'));
++      ({ extractDocument } = await import('./extract.js?v=4'));
+     } catch (err) {
+       console.error('[converter] falha ao carregar o leitor de PDF:', err);
+       throw new Error('Não foi possível carregar o leitor de PDF. Recarregue a página e tente de novo.');
+@@ -1959,7 +1959,7 @@
+   try {
+     // O EPUB é montado aqui mesmo, com o documento do IndexedDB — sem servidor.
+     await wait(20);
+-    const { buildEpub } = await import('./epub.js?v=3');
++    const { buildEpub } = await import('./epub.js?v=4');
+     const cover = await epubCover(book);
+     const blob = new Blob([buildEpub(book.doc, cover)], { type: 'application/epub+zip' });
+     const url = URL.createObjectURL(blob);

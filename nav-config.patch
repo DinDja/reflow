@@ -1,0 +1,86 @@
+--- a/public/app.js
++++ b/public/app.js
+@@ -2315,6 +2315,7 @@
+   bindShelfFilters();
+   bindStore();
+   bindLibraryTabs();
++  bindConfigPage();
+   els.coverInput.addEventListener('change', onCoverFileChosen);
+ }
+ 
+@@ -2775,13 +2776,72 @@
+         t.classList.toggle('is-active', t === tab);
+         t.setAttribute('aria-selected', String(t === tab));
+       }
+-      const showStore = tab.dataset.tab === 'store';
+-      library.hidden = showStore;
+-      store.hidden = !showStore;
++      const target = tab.dataset.tab;
++      library.hidden = target !== 'library';
++      store.hidden = target !== 'store';
++      const config = $('#config-section');
++      if (config) config.hidden = target !== 'config';
++      if (target === 'config') syncConfigPage();
+     });
+   }
+ }
+ 
++function syncConfigPage() {
++  const s = state.settings;
++  const mark = (selector, attr, value) => {
++    for (const btn of document.querySelectorAll(`${selector} button`)) {
++      btn.setAttribute('aria-pressed', String(btn.dataset[attr] === String(value)));
++      btn.classList.toggle('is-active', btn.dataset[attr] === String(value));
++    }
++  };
++  mark('#config-theme', 'theme', s.theme);
++  mark('#config-font', 'font', s.font);
++  mark('#config-leading', 'leading', s.leading);
++  const hint = $('#config-size-hint');
++  if (hint) hint.textContent = `${s.fontSize} px`;
++  const info = $('#config-library-info');
++  if (info) {
++    const n = state.shelf.length;
++    info.textContent = n
++      ? `${n} ${n === 1 ? 'livro guardado' : 'livros guardados'} neste navegador, com progresso de leitura.`
++      : 'Nenhum livro guardado ainda. Seus livros ficam salvos neste navegador.';
++  }
++}
++
++function bindConfigPage() {
++  $('#config-theme')?.addEventListener('click', (event) => {
++    const btn = event.target.closest('[data-theme]');
++    if (btn) changeSettings((s) => { s.theme = btn.dataset.theme; });
++    syncConfigPage();
++  });
++  $('#config-font')?.addEventListener('click', (event) => {
++    const btn = event.target.closest('[data-font]');
++    if (btn) changeSettings((s) => { s.font = btn.dataset.font; });
++    syncConfigPage();
++  });
++  $('#config-leading')?.addEventListener('click', (event) => {
++    const btn = event.target.closest('[data-leading]');
++    if (btn) changeSettings((s) => { s.leading = Number(btn.dataset.leading); });
++    syncConfigPage();
++  });
++  $('#config-font-minus')?.addEventListener('click', () => {
++    changeSettings((s) => { s.fontSize = clamp(s.fontSize - 1, FONT_MIN, FONT_MAX); });
++    syncConfigPage();
++  });
++  $('#config-font-plus')?.addEventListener('click', () => {
++    changeSettings((s) => { s.fontSize = clamp(s.fontSize + 1, FONT_MIN, FONT_MAX); });
++    syncConfigPage();
++  });
++  $('#config-reset')?.addEventListener('click', () => {
++    changeSettings((s) => Object.assign(s, DEFAULT_SETTINGS));
++    syncConfigPage();
++  });
++  $('#config-clear')?.addEventListener('click', async () => {
++    await clearShelf();
++    syncConfigPage();
++  });
++}
++
+ function bindStore() {
+   const { form, query } = storeEls();
+   if (!form) return;

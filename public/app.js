@@ -87,7 +87,8 @@ const MAX_CACHED_LAYOUTS = 6;
 
 const state = {
   book: null, // livro aberto: { id, doc, cover, ... }
-  shelf: [], // livros guardados no IndexedDB
+  shelf: [],
+  shelfFilter: { q: '', status: 'all', sort: 'recent' }, // livros guardados no IndexedDB
   progress: {}, // { [id]: { ratio, page, totalPages, updatedAt } }
   settings: loadSettings(),
 
@@ -150,6 +151,10 @@ const els = {
   shelfCount: $('#shelf-count'),
   shelfList: $('#shelf-list'),
   clearShelf: $('#clear-shelf'),
+  shelfSearch: $('#shelf-search'),
+  shelfStatus: $('#shelf-status'),
+  shelfSort: $('#shelf-sort'),
+  shelfNone: $('#shelf-none'),
 
   readerBar: $('#reader-bar'),
   readerBarTitle: $('#reader-bar-title'),
@@ -305,8 +310,57 @@ function renderShelf() {
   }
 
   els.shelfSection.hidden = false;
-  els.shelfCount.textContent = `${state.shelf.length} ${state.shelf.length === 1 ? 'livro' : 'livros'}`;
-  for (const book of state.shelf) els.shelfList.append(buildBookCard(book));
+  const visible = filteredShelf();
+  els.shelfCount.textContent =
+    visible.length === state.shelf.length
+      ? `${state.shelf.length} ${state.shelf.length === 1 ? 'livro' : 'livros'}`
+      : `${visible.length} de ${state.shelf.length}`;
+  for (const book of visible) els.shelfList.append(buildBookCard(book));
+  if (els.shelfNone) els.shelfNone.hidden = visible.length > 0;
+}
+
+function filteredShelf() {
+  const { q, status, sort } = state.shelfFilter || { q: '', status: 'all', sort: 'recent' };
+  const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const needle = norm(q).trim();
+  let list = state.shelf.filter((book) => {
+    const doc = book.doc || {};
+    if (needle && !norm(`${doc.title || ''} ${doc.author || ''}`).includes(needle)) return false;
+    if (status !== 'all') {
+      const { percent } = progressFor(book.id);
+      if (status === 'unread' && percent > 0) return false;
+      if (status === 'reading' && (percent === 0 || percent >= 98)) return false;
+      if (status === 'done' && percent < 98) return false;
+    }
+    return true;
+  });
+  const byTitle = (a, b) => String(a.doc?.title || '').localeCompare(String(b.doc?.title || ''), 'pt-BR');
+  if (sort === 'title') list = list.slice().sort(byTitle);
+  else if (sort === 'author') list = list.slice().sort((a, b) => String(a.doc?.author || '').localeCompare(String(b.doc?.author || ''), 'pt-BR') || byTitle(a, b));
+  else if (sort === 'progress') list = list.slice().sort((a, b) => progressFor(b.id).percent - progressFor(a.id).percent);
+  else if (sort === 'pages') list = list.slice().sort((a, b) => (b.doc?.pageCount || 0) - (a.doc?.pageCount || 0));
+  else list = list.slice().sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+  return list;
+}
+
+function bindShelfFilters() {
+  els.shelfSearch?.addEventListener('input', () => {
+    state.shelfFilter.q = els.shelfSearch.value;
+    renderShelf();
+  });
+  els.shelfSort?.addEventListener('change', () => {
+    state.shelfFilter.sort = els.shelfSort.value;
+    renderShelf();
+  });
+  els.shelfStatus?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-status]');
+    if (!btn) return;
+    state.shelfFilter.status = btn.dataset.status;
+    for (const chip of els.shelfStatus.querySelectorAll('.chip')) {
+      chip.classList.toggle('is-active', chip === btn);
+    }
+    renderShelf();
+  });
 }
 
 function buildBookCard(book) {
@@ -657,10 +711,48 @@ function buildChunks(doc) {
 }
 
 /** Cria os elementos do trecho (e devolve os títulos dele, na ordem). */
+/** Página de capa: imagem guardada ou capa tipográfica com título/autor. */
+function makeCoverElement() {
+  const book = state.book;
+  const doc = book?.doc || {};
+  const wrap = document.createElement('div');
+  wrap.className = 'block-cover-page';
+  if (book?.cover instanceof Blob && book.cover.size > 0) {
+    if (!state.readerCoverUrl) state.readerCoverUrl = URL.createObjectURL(book.cover);
+    const img = document.createElement('img');
+    img.src = state.readerCoverUrl;
+    img.alt = doc.title || 'Capa';
+    wrap.append(img);
+  } else {
+    const [bg, ink] = coverPalette(doc.title || '');
+    const face = document.createElement('div');
+    face.className = 'cover-face';
+    face.style.setProperty('--bc-bg', bg);
+    face.style.setProperty('--bc-ink', ink);
+    const mark = document.createElement('span');
+    mark.className = 'cover-face-mark';
+    mark.textContent = 'Reflow';
+    const title = document.createElement('span');
+    title.className = 'cover-face-title';
+    title.textContent = doc.title || 'Documento sem título';
+    face.append(mark, title);
+    if (doc.author) {
+      const author = document.createElement('span');
+      author.className = 'cover-face-author';
+      author.textContent = doc.author;
+      face.append(author);
+    }
+    wrap.append(face);
+  }
+  return wrap;
+}
+
 function buildChunkNodes(chunk) {
   const blocks = state.book?.doc?.blocks || [];
   const nodes = [];
   const headings = [];
+  // A capa abre o livro: primeira página, antes do primeiro bloco.
+  if (chunk.start === 0) nodes.push(makeCoverElement());
   for (let i = chunk.start; i < chunk.end; i++) {
     const block = blocks[i];
     const el = makeBlockElement(block);
@@ -673,6 +765,7 @@ function buildChunkNodes(chunk) {
 }
 
 function buildReader(book) {
+  if (state.readerCoverUrl) { URL.revokeObjectURL(state.readerCoverUrl); state.readerCoverUrl = null; }
   const doc = book.doc;
   const lang = doc.language || 'pt-BR';
   // O idioma fica no palco para valer também para o medidor (hifenização igual).
@@ -1216,8 +1309,8 @@ function applyTransform() {
 // trecho atual — leve até no celular. Com "reduzir movimento" ligado, a virada
 // continua instantânea, como antes.
 
-const FLIP_DURATION_MS = 450;
-const FLIP_EASING = 'cubic-bezier(0.45, 0, 0.25, 1)';
+const FLIP_DURATION_MS = 640;
+const FLIP_EASING = 'cubic-bezier(0.32, 0.72, 0.24, 1)';
 
 /** Recorta a folha com o texto atual, posicionada na página corrente. */
 function buildFlipLeaf() {
@@ -1228,33 +1321,163 @@ function buildFlipLeaf() {
   leaf.className = 'reader-leaf';
   leaf.setAttribute('aria-hidden', 'true');
 
-  // A folha mora no palco (dentro do viewport, para a perspectiva 3D não ser
-  // cortada pelo overflow) e herda as variáveis de página do palco.
   const stageStyle = getComputedStyle(els.readerStage);
   for (const name of ['--page-w', '--page-h', '--page-gap']) {
     leaf.style.setProperty(name, stageStyle.getPropertyValue(name));
   }
 
-  const flow = document.createElement('article');
-  flow.className = 'reader-flow';
-  flow.lang = els.readerFlow.lang || 'pt-BR';
-  flow.append(...buildChunkNodes(chunk).nodes);
-  flow.style.transform = `translateX(${-localPage() * pageStep()}px)`;
-  leaf.append(flow);
-
-  const shade = document.createElement('div');
-  shade.className = 'leaf-shade';
-  leaf.append(shade);
-
-  // Cobre o palco exato, onde quer que ele esteja dentro do viewport.
   const stage = els.readerStage.getBoundingClientRect();
   const host = els.readerViewport.getBoundingClientRect();
   leaf.style.left = `${stage.left - host.left}px`;
   leaf.style.top = `${stage.top - host.top}px`;
   leaf.style.width = `${stage.width}px`;
   leaf.style.height = `${stage.height}px`;
+  leaf.dataset.width = String(stage.width);
+  leaf.dataset.height = String(stage.height);
 
+  // Dobra de canto estilo turn.js: a página da frente é recortada pela linha
+  // da dobra e a aba dobrada (verso do papel) aparece por cima, com sombra.
+  const front = document.createElement('div');
+  front.className = 'leaf-front';
+  const flow = document.createElement('article');
+  flow.className = 'reader-flow';
+  flow.lang = els.readerFlow.lang || 'pt-BR';
+  flow.append(...buildChunkNodes(chunk).nodes);
+  flow.style.transform = `translateX(${-localPage() * pageStep()}px)`;
+  front.append(flow);
+
+  const shadow = document.createElement('div');
+  shadow.className = 'leaf-shadow';
+
+  const flap = document.createElement('div');
+  flap.className = 'leaf-flap';
+  // Verso do papel: o mesmo texto refletido sobre a linha da dobra,
+  // apagado como tinta vista através da folha.
+  const flapContent = document.createElement('div');
+  flapContent.className = 'leaf-flap-content';
+  const flapFlow = document.createElement('article');
+  flapFlow.className = 'reader-flow';
+  flapFlow.lang = els.readerFlow.lang || 'pt-BR';
+  flapFlow.append(...buildChunkNodes(chunk).nodes);
+  flapFlow.style.transform = `translateX(${-localPage() * pageStep()}px)`;
+  flapContent.append(flapFlow);
+  const flapShade = document.createElement('div');
+  flapShade.className = 'leaf-flap-shade';
+  flap.append(flapContent, flapShade);
+
+  leaf.append(shadow, front, flap);
   return leaf;
+}
+
+// --- Geometria da dobra -------------------------------------------------
+// Canto arrastado C, ponto do dedo P: a linha da dobra é a mediatriz de C-P.
+// A frente fica com o lado da lombada; a aba é o pedaço cortado refletido
+// sobre a linha da dobra, como papel de verdade.
+
+function clipHalfPlane(poly, mx, my, nx, ny, keepSign) {
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const da = (a[0] - mx) * nx + (a[1] - my) * ny;
+    const db = (b[0] - mx) * nx + (b[1] - my) * ny;
+    const ina = da * keepSign >= 0;
+    const inb = db * keepSign >= 0;
+    if (ina) out.push(a);
+    if (ina !== inb) {
+      const t = da / (da - db);
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+  }
+  return out;
+}
+
+function reflectPoint([x, y], mx, my, nx, ny) {
+  const d = (x - mx) * nx + (y - my) * ny;
+  const len2 = nx * nx + ny * ny || 1;
+  return [x - (2 * d * nx) / len2, y - (2 * d * ny) / len2];
+}
+
+const polyCss = (poly) =>
+  poly.length >= 3
+    ? `polygon(${poly.map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(',')})`
+    : 'polygon(0 0, 0 0, 0 0)';
+
+/**
+ * Dobra a folha em p (0 = plana, 1 = virada), arrastando o canto inferior
+ * no sentido da virada, com leve arco vertical como no turn.js.
+ */
+function setCurl(leaf, p, forward = true, corner = 'bottom') {
+  const W = Number(leaf.dataset.width) || leaf.clientWidth || 1;
+  const H = Number(leaf.dataset.height) || leaf.clientHeight || 1;
+  const front = leaf.querySelector('.leaf-front');
+  const flap = leaf.querySelector('.leaf-flap');
+  if (!front || !flap) return;
+  p = clamp(p, 0, 1);
+  if (p <= 0.001) {
+    front.style.clipPath = 'none';
+    flap.style.clipPath = polyCss([]);
+    return;
+  }
+  const cx = forward ? W : 0;
+  const cy = corner === 'top' ? 0 : H;
+  // Ponto do dedo: sai do canto, cruza a página e termina do outro lado.
+  const px = forward ? W - p * 2.2 * W : p * 2.2 * W;
+  const arc = Math.sin(Math.PI * Math.min(1, p * 1.15)) * H * 0.16;
+  const py = corner === 'top' ? arc : H - arc;
+  const mx = (cx + px) / 2;
+  const my = (cy + py) / 2;
+  const nx = cx - px;
+  const ny = cy - py;
+  const rect = [[0, 0], [W, 0], [W, H], [0, H]];
+  const keep = -1; // lado da lombada, nos dois sentidos
+  const frontPoly = clipHalfPlane(rect, mx, my, nx, ny, keep);
+  const cutPoly = clipHalfPlane(rect, mx, my, nx, ny, -keep);
+  const flapPoly = cutPoly.map((pt) => reflectPoint(pt, mx, my, nx, ny));
+  front.style.clipPath = polyCss(frontPoly);
+  flap.style.clipPath = polyCss(flapPoly);
+  const shadow = leaf.querySelector('.leaf-shadow');
+  if (shadow) {
+    shadow.style.clipPath = polyCss(flapPoly);
+    shadow.style.opacity = String(0.55 * Math.sin(Math.PI * p));
+  }
+  const flapContent = flap.querySelector('.leaf-flap-content');
+  if (flapContent) {
+    // Reflexão sobre a linha da dobra: R = 2uu^T - I, t = M - R*M.
+    const len = Math.hypot(nx, ny) || 1;
+    const ux = -ny / len;
+    const uy = nx / len;
+    const a = 2 * ux * ux - 1;
+    const b = 2 * ux * uy;
+    const d = 2 * uy * uy - 1;
+    const e = mx - (a * mx + b * my);
+    const f = my - (b * mx + d * my);
+    flapContent.style.transform = `matrix(${a.toFixed(4)}, ${b.toFixed(4)}, ${b.toFixed(4)}, ${d.toFixed(4)}, ${e.toFixed(1)}, ${f.toFixed(1)})`;
+  }
+  const shade = flap.querySelector('.leaf-flap-shade');
+  if (shade) {
+    const angle = Math.atan2(ny, nx);
+    const deg = ((angle * 180) / Math.PI + 90).toFixed(1);
+    const dark = 0.16 + 0.22 * Math.sin(Math.PI * p);
+    shade.style.background =
+      `linear-gradient(${deg}deg, rgba(20,12,4,${dark.toFixed(3)}), ` +
+      `rgba(255,252,244,0.06) 55%, rgba(20,12,4,${(dark * 0.6).toFixed(3)}))`;
+  }
+}
+
+/** Anima a folha de p0 até p1 com easing suave (arrasto solto ou virada). */
+function animateCurlTo(leaf, p0, p1, done, forward = true, corner = 'bottom') {
+  const duration = Math.max(240, 820 * Math.abs(p1 - p0));
+  const start = performance.now();
+  const ease = (t) => 1 - Math.pow(1 - t, 3);
+  const step = (now) => {
+    if (!leaf.isConnected) return;
+    const t = clamp((now - start) / duration, 0, 1);
+    setCurl(leaf, p0 + (p1 - p0) * ease(t), forward, corner);
+    if (t < 1) requestAnimationFrame(step);
+    else done?.();
+  };
+  requestAnimationFrame(step);
 }
 
 function removeFlipLeaf() {
@@ -1278,34 +1501,14 @@ function settleFlip() {
 function animateFlipLeaf(leaf, forward) {
   els.readerViewport.append(leaf);
   state.flipLeaf = leaf;
-
-  const timing = { duration: FLIP_DURATION_MS, easing: FLIP_EASING, fill: 'forwards' };
-  const spin = leaf.animate(
-    [
-      { transform: `perspective(1600px) rotateY(${forward ? 0 : -90}deg)` },
-      { transform: `perspective(1600px) rotateY(${forward ? -90 : 0}deg)` },
-    ],
-    timing,
-  );
-  // Sombra que sobe com a folha: mais escura junto à lombada no meio da virada.
-  leaf.querySelector('.leaf-shade')?.animate(
-    [{ opacity: 0 }, { opacity: 1, offset: 0.55 }, { opacity: 0 }],
-    timing,
-  );
-
-  spin.finished
-    .then(() => {
-      // Ao pousar, a folha sai e o fluxo assume a página de destino no mesmo
-      // quadro — a troca é invisível.
-      const pending = state.flipApply;
-      state.flipApply = null;
-      pending?.();
-      if (state.flipLeaf === leaf) state.flipLeaf = null;
-      leaf.remove();
-    })
-    .catch(() => {
-      /* interrompida: quem cancelou (settleFlip) já cuidou do resto */
-    });
+  setCurl(leaf, forward ? 0 : 1, true);
+  animateCurlTo(leaf, forward ? 0 : 1, forward ? 1 : 0, () => {
+    const pending = state.flipApply;
+    state.flipApply = null;
+    pending?.();
+    if (state.flipLeaf === leaf) state.flipLeaf = null;
+    leaf.remove();
+  }, true);
 }
 
 function goToPage(index) {
@@ -1732,7 +1935,7 @@ async function convertFile(file) {
     // A extração acontece aqui, no navegador: o PDF não é enviado a servidor nenhum.
     let extractDocument;
     try {
-      ({ extractDocument } = await import('./extract.js'));
+      ({ extractDocument } = await import('./extract.js?v=4'));
     } catch (err) {
       console.error('[converter] falha ao carregar o leitor de PDF:', err);
       throw new Error('Não foi possível carregar o leitor de PDF. Recarregue a página e tente de novo.');
@@ -1903,6 +2106,55 @@ function slugify(text) {
   return base || 'livro';
 }
 
+/** Capa para o EPUB: a imagem guardada na estante ou uma tipográfica gerada. */
+async function epubCover(book) {
+  let blob = book.cover instanceof Blob && book.cover.size > 0 ? book.cover : null;
+  if (!blob) {
+    const stored = await db.getBook(book.id).catch(() => null);
+    if (stored?.cover instanceof Blob && stored.cover.size > 0) blob = stored.cover;
+  }
+  if (!blob) blob = await typographicCover(book.doc);
+  if (!blob) return null;
+  return {
+    bytes: new Uint8Array(await blob.arrayBuffer()),
+    mediaType: blob.type === 'image/png' ? 'image/png' : 'image/jpeg',
+  };
+}
+
+function typographicCover(doc) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1200;
+  canvas.height = 1800;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return Promise.resolve(null);
+  const [bg, ink] = coverPalette(doc.title || '');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = ink;
+  ctx.fillRect(0, 0, 36, canvas.height);
+  ctx.font = '700 44px sans-serif';
+  ctx.globalAlpha = 0.75;
+  ctx.fillText('REFLOW', 120, 180);
+  ctx.globalAlpha = 1;
+  ctx.fillRect(120, 240, 120, 6);
+  ctx.font = '700 96px Georgia, serif';
+  const words = String(doc.title || 'Documento sem título').split(/\s+/);
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    if ((line + ' ' + w).trim().length > 16 && line) { lines.push(line); line = w; }
+    else line = (line + ' ' + w).trim();
+  }
+  if (line) lines.push(line);
+  lines.slice(0, 6).forEach((l, i) => ctx.fillText(l, 120, 420 + i * 120));
+  if (doc.author) {
+    ctx.font = '500 52px sans-serif';
+    ctx.globalAlpha = 0.85;
+    ctx.fillText(doc.author, 120, canvas.height - 160);
+  }
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+}
+
 async function downloadEpub() {
   const book = state.book;
   if (!book || !book.doc) return;
@@ -1910,8 +2162,9 @@ async function downloadEpub() {
   try {
     // O EPUB é montado aqui mesmo, com o documento do IndexedDB — sem servidor.
     await wait(20);
-    const { buildEpub } = await import('./epub.js');
-    const blob = new Blob([buildEpub(book.doc)], { type: 'application/epub+zip' });
+    const { buildEpub } = await import('./epub.js?v=4');
+    const cover = await epubCover(book);
+    const blob = new Blob([buildEpub(book.doc, cover)], { type: 'application/epub+zip' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -2059,6 +2312,11 @@ function bindHomeEvents() {
     jumpTo(0);
   });
   els.clearShelf.addEventListener('click', clearShelf);
+  bindShelfFilters();
+  bindStore();
+  bindLibraryTabs();
+  bindConfigPage();
+  $('#fab-pdf')?.addEventListener('click', () => els.fileInput?.click());
   els.coverInput.addEventListener('change', onCoverFileChosen);
 }
 
@@ -2079,37 +2337,102 @@ function bindReaderEvents() {
   document.addEventListener('keydown', onKeyDown);
 
   // Deslizar o dedo na horizontal vira a página.
-  let touchStart = null;
-  els.readerViewport.addEventListener(
-    'touchstart',
-    (event) => {
-      if (event.touches.length !== 1) {
-        touchStart = null;
-        return;
+  // Sem zoom de pinça nem de dois toques no leitor (pedido do Bruno):
+  // o viewport já trava a escala; aqui barramos o gesto do iOS e o dblclick.
+  document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+  els.readerViewport.addEventListener('dblclick', (e) => e.preventDefault());
+  // Arrastar a página com o dedo/mouse: a folha dobra seguindo o arrasto,
+  // estilo flipbook. Soltar depois de ~1/3 completa a virada; antes, volta.
+  let drag = null;
+  const stageWidth = () => Math.max(1, els.readerStage.getBoundingClientRect().width);
+
+  function startDragFlip(forward) {
+    if (state.paginationBusy || anyPanelOpen() || !state.book) return null;
+    settleFlip();
+    const origin = state.page;
+    const target = origin + (forward ? 1 : -1);
+    const total = state.pageCount;
+    if (target < 0 || target >= total) return null;
+    const chunkIndex = findChunkForPage(target, state.chunks.length);
+    const sameChunk = chunkIndex === state.chunkIndex;
+    const commit = () => (sameChunk ? applyTransform() : renderCurrentChunk());
+    let leaf;
+    if (forward) {
+      leaf = buildFlipLeaf();
+      state.page = target;
+      state.chunkIndex = chunkIndex;
+      commit();
+    } else {
+      state.page = target;
+      state.chunkIndex = chunkIndex;
+      leaf = buildFlipLeaf();
+      state.page = origin;
+      state.chunkIndex = findChunkForPage(origin, state.chunks.length);
+    }
+    if (!leaf) return null;
+    els.readerViewport.append(leaf);
+    state.flipLeaf = leaf;
+    els.readerViewport.classList.add('is-dragging');
+    return { forward, origin, target, leaf, commit, reveal: 0 };
+  }
+
+  function endDragFlip(complete) {
+    const d = drag;
+    drag = null;
+    if (!d) return;
+    els.readerViewport.classList.remove('is-dragging');
+    const pNow = d.forward ? d.reveal : 1 - d.reveal;
+    const pEnd = complete ? (d.forward ? 1 : 0) : d.forward ? 0 : 1;
+    animateCurlTo(d.leaf, pNow, pEnd, () => {
+      if (state.flipLeaf === d.leaf) state.flipLeaf = null;
+      d.leaf.remove();
+      if (!d.forward && complete) {
+        state.page = d.target;
+        state.chunkIndex = findChunkForPage(d.target, state.chunks.length);
+        d.commit();
+      } else if (d.forward && !complete) {
+        state.page = d.origin;
+        state.chunkIndex = findChunkForPage(d.origin, state.chunks.length);
+        renderCurrentChunk();
       }
-      const touch = event.touches[0];
-      touchStart = { x: touch.clientX, y: touch.clientY, time: performance.now() };
-    },
-    { passive: true },
-  );
-  els.readerViewport.addEventListener(
-    'touchend',
-    (event) => {
-      const start = touchStart;
-      touchStart = null;
-      if (!start || anyPanelOpen() || !state.book) return;
-      const touch = event.changedTouches[0];
-      if (!touch) return;
-      const dx = touch.clientX - start.x;
-      const dy = touch.clientY - start.y;
-      const elapsed = performance.now() - start.time;
-      if (elapsed > 900 || Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+      state.ratioAnchor = readingRatio();
+      updatePageUi();
+      updateChapterUi();
+      markProgressDirty();
+    }, true, d.corner);
+  }
+
+  let pointerStart = null;
+  els.readerViewport.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    pointerStart = { x: event.clientX, y: event.clientY, time: performance.now(), id: event.pointerId };
+  });
+  els.readerViewport.addEventListener('pointermove', (event) => {
+    if (!pointerStart || event.pointerId !== pointerStart.id) return;
+    const dx = event.clientX - pointerStart.x;
+    const dy = event.clientY - pointerStart.y;
+    if (!drag) {
+      if (Math.abs(dx) < 14 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
       const selection = window.getSelection && window.getSelection();
       if (selection && !selection.isCollapsed && selection.toString().trim().length > 1) return;
-      goToPage(state.page + (dx < 0 ? 1 : -1));
-    },
-    { passive: true },
-  );
+      drag = startDragFlip(dx < 0);
+      if (drag) drag.corner = pointerStart.y < els.readerStage.getBoundingClientRect().top + els.readerStage.clientHeight / 2 ? 'top' : 'bottom';
+      if (!drag) { pointerStart = null; return; }
+    }
+    drag.reveal = clamp(Math.abs(dx) / stageWidth(), 0, 1);
+    setCurl(drag.leaf, drag.forward ? drag.reveal : 1 - drag.reveal, true, drag.corner);
+  });
+  const finishPointer = (event) => {
+    if (!pointerStart || event.pointerId !== pointerStart.id) return;
+    const elapsed = Math.max(1, performance.now() - pointerStart.time);
+    const dx = event.clientX - pointerStart.x;
+    pointerStart = null;
+    if (!drag) return;
+    const velocity = Math.abs(dx) / elapsed; // px/ms
+    endDragFlip(drag.reveal > 0.32 || velocity > 0.55);
+  };
+  els.readerViewport.addEventListener('pointerup', finishPointer);
+  els.readerViewport.addEventListener('pointercancel', () => { pointerStart = null; if (drag) endDragFlip(false); });
 
   window.addEventListener('pagehide', flushProgress);
   document.addEventListener('visibilitychange', () => {
@@ -2197,6 +2520,345 @@ function bindSettingsEvents() {
 // ---------------------------------------------------------------------------
 // Inicialização
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Loja de domínio público: Project Gutenberg (Gutendex) + Internet Archive.
+// Busca, capa e download direto para a estante. Texto puro vira blocos sem
+// passar pela extração de PDF; PDF do Archive entra pelo fluxo normal.
+// ---------------------------------------------------------------------------
+
+const storeState = { loading: false, query: '', lang: 'pt', page: 1, more: { gutenberg: true, archive: true } };
+
+function storeEls() {
+  return {
+    form: $('#store-form'),
+    query: $('#store-query'),
+    lang: $('#store-lang'),
+    grid: $('#store-grid'),
+    status: $('#store-status'),
+  };
+}
+
+async function fetchWithTimeout(url, ms = 9000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function searchGutenberg(query, lang, page = 1) {
+  const params = new URLSearchParams({ search: query, page: String(page) });
+  if (lang) params.set('languages', lang);
+  const res = await fetchWithTimeout(`https://gutendex.com/books?${params}`);
+  if (!res.ok) throw new Error('Gutenberg fora do ar');
+  const data = await res.json();
+  storeState.more.gutenberg = Boolean(data.next);
+  return (data.results || []).slice(0, 18).map((book) => {
+    const formats = book.formats || {};
+    const textUrl =
+      formats['text/plain; charset=utf-8'] ||
+      formats['text/plain; charset=us-ascii'] ||
+      formats['text/plain'] ||
+      null;
+    return {
+      source: 'Gutenberg',
+      id: `gutenberg-${book.id}`,
+      title: book.title || 'Sem título',
+      author: (book.authors || []).map((a) => a.name).join(', '),
+      coverUrl: formats['image/jpeg'] || null,
+      textUrl,
+      pdfUrl: null,
+      downloads: book.download_count || 0,
+    };
+  }).filter((b) => b.textUrl);
+}
+
+async function searchArchive(query, lang, page = 1) {
+  const langName = lang === 'pt' ? 'portuguese' : lang === 'en' ? 'english' : '';
+  const q = [
+    `(${query})`,
+    'mediatype:(texts)',
+    langName ? `language:(${langName})` : '',
+    '-collection:(inlibrary)',
+  ].filter(Boolean).join(' AND ');
+  const params = new URLSearchParams({
+    q,
+    rows: '18',
+    page: String(page),
+    output: 'json',
+    sort: 'downloads desc',
+  });
+  params.append('fl[]', 'identifier');
+  params.append('fl[]', 'title');
+  params.append('fl[]', 'creator');
+  params.append('fl[]', 'downloads');
+  const res = await fetchWithTimeout(`https://archive.org/advancedsearch.php?${params}`, 12000);
+  if (!res.ok) throw new Error('Internet Archive fora do ar');
+  const data = await res.json();
+  storeState.more.archive = page * 18 < (data.response?.numFound || 0);
+  return (data.response?.docs || []).map((doc) => ({
+    source: 'Archive',
+    id: `archive-${doc.identifier}`,
+    identifier: doc.identifier,
+    title: Array.isArray(doc.title) ? doc.title[0] : doc.title || 'Sem título',
+    author: Array.isArray(doc.creator) ? doc.creator.join(', ') : doc.creator || '',
+    coverUrl: `https://archive.org/services/img/${doc.identifier}`,
+    textUrl: null,
+    pdfUrl: null,
+    downloads: doc.downloads || 0,
+  }));
+}
+
+async function archiveFileUrls(identifier) {
+  const res = await fetch(`https://archive.org/metadata/${identifier}`);
+  if (!res.ok) throw new Error('Não consegui listar os arquivos deste livro.');
+  const data = await res.json();
+  const files = data.files || [];
+  const text = files.find((f) => /_text\.txt$/i.test(f.name)) ||
+    files.find((f) => /\.txt$/i.test(f.name) && !/meta|files/i.test(f.name));
+  const pdf = files.find((f) => /\.pdf$/i.test(f.name));
+  const base = `https://archive.org/download/${identifier}/`;
+  return {
+    textUrl: text ? base + encodeURIComponent(text.name) : null,
+    pdfUrl: pdf ? base + encodeURIComponent(pdf.name) : null,
+  };
+}
+
+/** Texto puro (Gutenberg/Archive) -> blocos do leitor. */
+function textToBlocks(raw) {
+  let text = raw.replace(/\r\n?/g, '\n');
+  const start = text.search(/\*\*\* START OF (THE|THIS) PROJECT GUTENBERG[^\n]*\n/i);
+  if (start !== -1) text = text.slice(text.indexOf('\n', start) + 1);
+  const end = text.search(/\*\*\* END OF (THE|THIS) PROJECT GUTENBERG/i);
+  if (end !== -1) text = text.slice(0, end);
+  const blocks = [];
+  for (const chunk of text.split(/\n{2,}/)) {
+    const clean = chunk.replace(/\n/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    const isChapter = /^(cap[ií]tulo|chapter|parte|livro|pr[oó]logo|ep[ií]logo)\b/i.test(clean) && clean.length < 90;
+    const isHeading = clean.length < 70 && clean === clean.toUpperCase() && /[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/.test(clean);
+    blocks.push({ type: isChapter || isHeading ? 'h1' : 'p', text: clean });
+  }
+  return blocks;
+}
+
+async function downloadStoreBook(item, button) {
+  if (button) { button.disabled = true; button.textContent = 'Baixando...'; }
+  try {
+    let { textUrl, pdfUrl } = item;
+    if (item.source === 'Archive' && !textUrl && !pdfUrl) {
+      ({ textUrl, pdfUrl } = await archiveFileUrls(item.identifier));
+    }
+    if (!textUrl && pdfUrl) {
+      const res = await fetch(pdfUrl);
+      if (!res.ok) throw new Error('Download do PDF falhou.');
+      const blob = await res.blob();
+      await convertFile(new File([blob], `${slugify(item.title)}.pdf`, { type: 'application/pdf' }));
+      return;
+    }
+    if (!textUrl) throw new Error('Este item não tem texto nem PDF baixável.');
+    const res = await fetch(textUrl);
+    if (!res.ok) throw new Error('Download do texto falhou.');
+    const blocks = textToBlocks(await res.text());
+    if (blocks.length < 3) throw new Error('O texto veio vazio ou ilegível.');
+    const chars = blocks.reduce((n, b) => n + b.text.length, 0);
+    const doc = {
+      id: newBookId(),
+      title: item.title,
+      author: item.author,
+      blocks,
+      pageCount: Math.max(1, Math.round(chars / 1800)),
+      stats: { chars, readingMinutes: Math.max(1, Math.round(chars / 900)) },
+      createdAt: new Date().toISOString(),
+      filename: item.id,
+    };
+    let cover = null;
+    if (item.coverUrl) {
+      try {
+        const coverRes = await fetch(item.coverUrl);
+        if (coverRes.ok) cover = await coverRes.blob();
+      } catch { /* capa tipográfica cobre a falta */ }
+    }
+    const now = Date.now();
+    const book = { id: doc.id, addedAt: now, updatedAt: now, cover, doc };
+    await db.putBook(book);
+    state.shelf = [book, ...state.shelf.filter((b) => b.id !== book.id)];
+    state.progress[book.id] = { id: book.id, ratio: 0, page: 1, totalPages: 1, updatedAt: now };
+    renderShelf();
+    showToast(`"${item.title}" entrou na sua estante.`);
+    if (button) button.textContent = 'Na estante';
+  } catch (err) {
+    console.error('[loja] falha:', err);
+    showToast(err?.message || 'Não consegui baixar este livro.', 5000);
+    if (button) { button.disabled = false; button.textContent = 'Baixar'; }
+  }
+}
+
+function buildStoreCard(item) {
+  const card = document.createElement('article');
+  card.className = 'store-card';
+  const cover = document.createElement('div');
+  cover.className = 'store-cover';
+  if (item.coverUrl) {
+    const img = document.createElement('img');
+    img.src = item.coverUrl;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.addEventListener('error', () => img.remove());
+    cover.append(img);
+  }
+  const title = document.createElement('h3');
+  title.textContent = item.title;
+  const author = document.createElement('p');
+  author.className = 'store-author';
+  author.textContent = item.author || 'Autor desconhecido';
+  const badge = document.createElement('span');
+  badge.className = 'store-badge';
+  badge.textContent = item.source;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'store-download';
+  btn.textContent = 'Baixar';
+  btn.addEventListener('click', () => downloadStoreBook(item, btn));
+  card.append(cover, title, author, badge, btn);
+  return card;
+}
+
+async function runStoreSearch(query, append = false) {
+  const { grid, status, lang } = storeEls();
+  const loader = $('#store-loader');
+  if (!grid || storeState.loading) return;
+  storeState.loading = true;
+  status.textContent = '';
+  if (loader) loader.hidden = false;
+  const moreBtn = $('#store-more');
+  if (moreBtn) moreBtn.hidden = true;
+  if (!append) {
+    grid.replaceChildren();
+    storeState.query = query;
+    storeState.lang = lang?.value ?? 'pt';
+    storeState.page = 1;
+    storeState.more = { gutenberg: true, archive: true };
+  } else {
+    storeState.page += 1;
+  }
+  const language = storeState.lang;
+  let found = 0;
+  let settled = 0;
+  const render = (items) => {
+    found += items.length;
+    for (const item of items) grid.append(buildStoreCard(item));
+    if (found) status.textContent = `${found} livros em domínio público. Baixar coloca direto na estante.`;
+  };
+  const done = () => {
+    settled += 1;
+    if (settled < 2) return;
+    storeState.loading = false;
+    if (loader) loader.hidden = true;
+    if (!found && !append) status.textContent = 'Nada encontrado. Tenta outro título ou autor, ou muda o idioma.';
+    const moreBtn = $('#store-more');
+    if (moreBtn) moreBtn.hidden = !(storeState.more.gutenberg || storeState.more.archive);
+  };
+  // Cada fonte entra na grade assim que responde; uma lenta não trava a outra.
+  if (storeState.more.archive) searchArchive(storeState.query, language, storeState.page).then(render, () => {}).finally(done); else done();
+  if (storeState.more.gutenberg) searchGutenberg(storeState.query, language, storeState.page).then(render, () => {}).finally(done); else done();
+}
+
+function bindLibraryTabs() {
+  const tabs = document.querySelectorAll('.library-tab');
+  const library = $('#tab-library');
+  const store = $('#store-section');
+  if (!tabs.length || !library || !store) return;
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => {
+      for (const t of tabs) {
+        t.classList.toggle('is-active', t === tab);
+        t.setAttribute('aria-selected', String(t === tab));
+      }
+      const target = tab.dataset.tab;
+      library.hidden = target !== 'library';
+      store.hidden = target !== 'store';
+      const config = $('#config-section');
+      if (config) config.hidden = target !== 'config';
+      if (target === 'config') syncConfigPage();
+      const fab = $('#fab-pdf');
+      if (fab) fab.hidden = target !== 'library';
+    });
+  }
+}
+
+function syncConfigPage() {
+  const s = state.settings;
+  const mark = (selector, attr, value) => {
+    for (const btn of document.querySelectorAll(`${selector} button`)) {
+      btn.setAttribute('aria-pressed', String(btn.dataset[attr] === String(value)));
+      btn.classList.toggle('is-active', btn.dataset[attr] === String(value));
+    }
+  };
+  mark('#config-theme', 'theme', s.theme);
+  mark('#config-font', 'font', s.font);
+  mark('#config-leading', 'leading', s.leading);
+  const hint = $('#config-size-hint');
+  if (hint) hint.textContent = `${s.fontSize} px`;
+  const info = $('#config-library-info');
+  if (info) {
+    const n = state.shelf.length;
+    info.textContent = n
+      ? `${n} ${n === 1 ? 'livro guardado' : 'livros guardados'} neste navegador, com progresso de leitura.`
+      : 'Nenhum livro guardado ainda. Seus livros ficam salvos neste navegador.';
+  }
+}
+
+function bindConfigPage() {
+  $('#config-theme')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-theme]');
+    if (btn) changeSettings((s) => { s.theme = btn.dataset.theme; });
+    syncConfigPage();
+  });
+  $('#config-font')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-font]');
+    if (btn) changeSettings((s) => { s.font = btn.dataset.font; });
+    syncConfigPage();
+  });
+  $('#config-leading')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-leading]');
+    if (btn) changeSettings((s) => { s.leading = Number(btn.dataset.leading); });
+    syncConfigPage();
+  });
+  $('#config-font-minus')?.addEventListener('click', () => {
+    changeSettings((s) => { s.fontSize = clamp(s.fontSize - 1, FONT_MIN, FONT_MAX); });
+    syncConfigPage();
+  });
+  $('#config-font-plus')?.addEventListener('click', () => {
+    changeSettings((s) => { s.fontSize = clamp(s.fontSize + 1, FONT_MIN, FONT_MAX); });
+    syncConfigPage();
+  });
+  $('#config-reset')?.addEventListener('click', () => {
+    changeSettings((s) => Object.assign(s, DEFAULT_SETTINGS));
+    syncConfigPage();
+  });
+  $('#config-clear')?.addEventListener('click', async () => {
+    await clearShelf();
+    syncConfigPage();
+  });
+}
+
+function bindStore() {
+  const { form, query } = storeEls();
+  if (!form) return;
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const q = query.value.trim();
+    if (q) runStoreSearch(q);
+  });
+  $('#store-more')?.addEventListener('click', () => runStoreSearch(storeState.query, true));
+  // Vitrine inicial: clássicos em português, sem precisar buscar.
+  runStoreSearch('Machado de Assis');
+}
+
+
 async function init() {
   state.settings = loadSettings();
   applySettings();

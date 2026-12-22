@@ -1,0 +1,183 @@
+--- a/public/app.js
++++ b/public/app.js
+@@ -1259,6 +1259,8 @@
+ const FLIP_EASING = 'cubic-bezier(0.32, 0.72, 0.24, 1)';
+ 
+ /** Recorta a folha com o texto atual, posicionada na página corrente. */
++const CURL_STRIPS = 10;
++
+ function buildFlipLeaf() {
+   const chunk = state.chunks[state.chunkIndex];
+   if (!chunk) return null;
+@@ -1267,31 +1269,39 @@
+   leaf.className = 'reader-leaf';
+   leaf.setAttribute('aria-hidden', 'true');
+ 
+-  // A folha mora no palco (dentro do viewport, para a perspectiva 3D não ser
+-  // cortada pelo overflow) e herda as variáveis de página do palco.
+   const stageStyle = getComputedStyle(els.readerStage);
+   for (const name of ['--page-w', '--page-h', '--page-gap']) {
+     leaf.style.setProperty(name, stageStyle.getPropertyValue(name));
+   }
+ 
+-  const flow = document.createElement('article');
+-  flow.className = 'reader-flow';
+-  flow.lang = els.readerFlow.lang || 'pt-BR';
+-  flow.append(...buildChunkNodes(chunk).nodes);
+-  flow.style.transform = `translateX(${-localPage() * pageStep()}px)`;
+-  leaf.append(flow);
+-
+-  const shade = document.createElement('div');
+-  shade.className = 'leaf-shade';
+-  leaf.append(shade);
+-
+-  // Cobre o palco exato, onde quer que ele esteja dentro do viewport.
+   const stage = els.readerStage.getBoundingClientRect();
+   const host = els.readerViewport.getBoundingClientRect();
+   leaf.style.left = `${stage.left - host.left}px`;
+   leaf.style.top = `${stage.top - host.top}px`;
+   leaf.style.width = `${stage.width}px`;
+   leaf.style.height = `${stage.height}px`;
++  leaf.dataset.width = String(stage.width);
++
++  // A folha é fatiada em tiras verticais; cada tira gira um pouco mais que a
++  // anterior, e juntas formam a superfície curva do papel dobrando, em vez
++  // de uma placa rígida girando em bloco.
++  const stripW = stage.width / CURL_STRIPS;
++  const baseNodes = buildChunkNodes(chunk).nodes;
++  for (let i = 0; i < CURL_STRIPS; i++) {
++    const strip = document.createElement('div');
++    strip.className = 'leaf-strip';
++    strip.style.width = `${stripW + 1}px`;
++    strip.style.zIndex = String(i + 1);
++    const flow = document.createElement('article');
++    flow.className = 'reader-flow';
++    flow.lang = els.readerFlow.lang || 'pt-BR';
++    flow.append(...baseNodes.map((n) => n.cloneNode(true)));
++    flow.style.transform = `translateX(${-localPage() * pageStep() - i * stripW}px)`;
++    const shade = document.createElement('div');
++    shade.className = 'leaf-strip-shade';
++    strip.append(flow, shade);
++    leaf.append(strip);
++  }
+ 
+   return leaf;
+ }
+@@ -1313,70 +1323,64 @@
+   pending?.();
+ }
+ 
+-/** Quadro da dobra em p (0 = página plana, 1 = folha virada). */
+-function curlFrame(p) {
+-  const bend = Math.sin(Math.PI * clamp(p, 0, 1));
+-  return {
+-    transform:
+-      `perspective(1300px) rotateY(${(-92 * p).toFixed(2)}deg) ` +
+-      `skewY(${(-3.2 * bend).toFixed(2)}deg) scaleX(${(1 - 0.045 * bend).toFixed(3)})`,
+-    filter: `brightness(${(1 - 0.13 * bend).toFixed(3)})`,
+-  };
+-}
+-
++/**
++ * Dobra a folha em p (0 = plana, 1 = virada). Cada tira gira em torno da sua
++ * borda esquerda com ângulo crescente da lombada para a borda livre, e a
++ * posição horizontal acumula a largura projetada das tiras anteriores: é a
++ * geometria de um cilindro desenrolando, que é o que o olho lê como papel.
++ */
+ function setCurl(leaf, p) {
+-  const frame = curlFrame(p);
+-  leaf.style.transform = frame.transform;
+-  leaf.style.filter = frame.filter;
+-  const shade = leaf.querySelector('.leaf-shade');
+-  if (shade) shade.style.opacity = String(Math.sin(Math.PI * clamp(p, 0, 1)));
++  const width = Number(leaf.dataset.width) || leaf.clientWidth || 1;
++  const stripW = width / CURL_STRIPS;
++  const totalAngle = 168 * clamp(p, 0, 1); // graus, da lombada à borda livre
++  let x = 0;
++  const strips = leaf.children;
++  for (let i = 0; i < strips.length; i++) {
++    const t = (i + 0.5) / CURL_STRIPS;
++    const angle = totalAngle * Math.pow(t, 1.12);
++    const rad = (angle * Math.PI) / 180;
++    const strip = strips[i];
++    strip.style.transform =
++      `perspective(1500px) translateX(${x.toFixed(1)}px) rotateY(${(-angle).toFixed(2)}deg)`;
++    const shade = strip.querySelector('.leaf-strip-shade');
++    if (shade) {
++      // Sombra na parte que vira de costas para a luz, brilho na crista.
++      const dark = Math.max(0, Math.sin(rad)) * 0.34;
++      shade.style.background =
++        `linear-gradient(90deg, rgba(20,12,4,${(dark * 0.55).toFixed(3)}), ` +
++        `rgba(20,12,4,${dark.toFixed(3)}) 70%, rgba(255,250,238,${(dark * 0.35).toFixed(3)}))`;
++    }
++    x += stripW * Math.cos(rad);
++  }
+ }
+ 
+-/** Anima a folha de p0 até p1 (arrasto solto: completa ou volta). */
++/** Anima a folha de p0 até p1 com easing suave (arrasto solto ou virada). */
+ function animateCurlTo(leaf, p0, p1, done) {
+-  const duration = Math.max(140, FLIP_DURATION_MS * Math.abs(p1 - p0));
+-  const timing = { duration, easing: FLIP_EASING, fill: 'forwards' };
+-  const spin = leaf.animate([curlFrame(p0), curlFrame(p1)], timing);
+-  leaf.querySelector('.leaf-shade')?.animate(
+-    [
+-      { opacity: Math.sin(Math.PI * clamp(p0, 0, 1)) },
+-      { opacity: Math.sin(Math.PI * clamp(p1, 0, 1)) },
+-    ],
+-    timing,
+-  );
+-  spin.finished.then(done).catch(() => {});
++  const duration = Math.max(220, 780 * Math.abs(p1 - p0));
++  const start = performance.now();
++  const ease = (t) => 1 - Math.pow(1 - t, 3); // easeOutCubic: pouso macio
++  const step = (now) => {
++    if (!leaf.isConnected) return;
++    const t = clamp((now - start) / duration, 0, 1);
++    setCurl(leaf, p0 + (p1 - p0) * ease(t));
++    if (t < 1) requestAnimationFrame(step);
++    else done?.();
++  };
++  requestAnimationFrame(step);
+ }
+ 
+ /** Gira a folha em torno da lombada esquerda e a remove ao pousar. */
+ function animateFlipLeaf(leaf, forward) {
+   els.readerViewport.append(leaf);
+   state.flipLeaf = leaf;
+-
+-  const timing = { duration: FLIP_DURATION_MS, easing: FLIP_EASING, fill: 'forwards' };
+-  const frames = [0, 0.25, 0.5, 0.75, 1].map((t) => {
+-    const p = forward ? t : 1 - t;
+-    return { ...curlFrame(p), offset: t };
++  setCurl(leaf, forward ? 0 : 1);
++  animateCurlTo(leaf, forward ? 0 : 1, forward ? 1 : 0, () => {
++    const pending = state.flipApply;
++    state.flipApply = null;
++    pending?.();
++    if (state.flipLeaf === leaf) state.flipLeaf = null;
++    leaf.remove();
+   });
+-  const spin = leaf.animate(frames, timing);
+-  // Sombra que sobe com a folha: mais escura junto à lombada no meio da virada.
+-  leaf.querySelector('.leaf-shade')?.animate(
+-    [{ opacity: 0 }, { opacity: 1, offset: 0.55 }, { opacity: 0 }],
+-    timing,
+-  );
+-
+-  spin.finished
+-    .then(() => {
+-      // Ao pousar, a folha sai e o fluxo assume a página de destino no mesmo
+-      // quadro — a troca é invisível.
+-      const pending = state.flipApply;
+-      state.flipApply = null;
+-      pending?.();
+-      if (state.flipLeaf === leaf) state.flipLeaf = null;
+-      leaf.remove();
+-    })
+-    .catch(() => {
+-      /* interrompida: quem cancelou (settleFlip) já cuidou do resto */
+-    });
+ }
+ 
+ function goToPage(index) {

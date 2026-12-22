@@ -1,0 +1,113 @@
+--- a/public/app.js
++++ b/public/app.js
+@@ -657,10 +657,48 @@
+ }
+ 
+ /** Cria os elementos do trecho (e devolve os títulos dele, na ordem). */
++/** Página de capa: imagem guardada ou capa tipográfica com título/autor. */
++function makeCoverElement() {
++  const book = state.book;
++  const doc = book?.doc || {};
++  const wrap = document.createElement('div');
++  wrap.className = 'block-cover-page';
++  if (book?.cover instanceof Blob && book.cover.size > 0) {
++    if (!state.readerCoverUrl) state.readerCoverUrl = URL.createObjectURL(book.cover);
++    const img = document.createElement('img');
++    img.src = state.readerCoverUrl;
++    img.alt = doc.title || 'Capa';
++    wrap.append(img);
++  } else {
++    const [bg, ink] = coverPalette(doc.title || '');
++    const face = document.createElement('div');
++    face.className = 'cover-face';
++    face.style.setProperty('--bc-bg', bg);
++    face.style.setProperty('--bc-ink', ink);
++    const mark = document.createElement('span');
++    mark.className = 'cover-face-mark';
++    mark.textContent = 'Reflow';
++    const title = document.createElement('span');
++    title.className = 'cover-face-title';
++    title.textContent = doc.title || 'Documento sem título';
++    face.append(mark, title);
++    if (doc.author) {
++      const author = document.createElement('span');
++      author.className = 'cover-face-author';
++      author.textContent = doc.author;
++      face.append(author);
++    }
++    wrap.append(face);
++  }
++  return wrap;
++}
++
+ function buildChunkNodes(chunk) {
+   const blocks = state.book?.doc?.blocks || [];
+   const nodes = [];
+   const headings = [];
++  // A capa abre o livro: primeira página, antes do primeiro bloco.
++  if (chunk.start === 0) nodes.push(makeCoverElement());
+   for (let i = chunk.start; i < chunk.end; i++) {
+     const block = blocks[i];
+     const el = makeBlockElement(block);
+@@ -673,6 +711,7 @@
+ }
+ 
+ function buildReader(book) {
++  if (state.readerCoverUrl) { URL.revokeObjectURL(state.readerCoverUrl); state.readerCoverUrl = null; }
+   const doc = book.doc;
+   const lang = doc.language || 'pt-BR';
+   // O idioma fica no palco para valer também para o medidor (hifenização igual).
+@@ -1216,8 +1255,8 @@
+ // trecho atual — leve até no celular. Com "reduzir movimento" ligado, a virada
+ // continua instantânea, como antes.
+ 
+-const FLIP_DURATION_MS = 450;
+-const FLIP_EASING = 'cubic-bezier(0.45, 0, 0.25, 1)';
++const FLIP_DURATION_MS = 640;
++const FLIP_EASING = 'cubic-bezier(0.32, 0.72, 0.24, 1)';
+ 
+ /** Recorta a folha com o texto atual, posicionada na página corrente. */
+ function buildFlipLeaf() {
+@@ -1280,13 +1319,24 @@
+   state.flipLeaf = leaf;
+ 
+   const timing = { duration: FLIP_DURATION_MS, easing: FLIP_EASING, fill: 'forwards' };
+-  const spin = leaf.animate(
+-    [
+-      { transform: `perspective(1600px) rotateY(${forward ? 0 : -90}deg)` },
+-      { transform: `perspective(1600px) rotateY(${forward ? -90 : 0}deg)` },
+-    ],
+-    timing,
+-  );
++  // Curva da folha: gira em torno da lombada com leve torção (skew) e
++  // encolhimento no meio, imitando o papel dobrando em vez de uma placa rígida.
++  const bend = (deg, skew, scale) =>
++    `perspective(1300px) rotateY(${deg}deg) skewY(${skew}deg) scaleX(${scale})`;
++  const frames = forward
++    ? [
++        { transform: bend(0, 0, 1), filter: 'brightness(1)' },
++        { transform: bend(-32, -1.6, 0.985), filter: 'brightness(0.97)', offset: 0.35 },
++        { transform: bend(-64, -2.6, 0.96), filter: 'brightness(0.92)', offset: 0.7 },
++        { transform: bend(-92, -1, 0.98), filter: 'brightness(0.88)' },
++      ]
++    : [
++        { transform: bend(-92, -1, 0.98), filter: 'brightness(0.88)' },
++        { transform: bend(-64, -2.6, 0.96), filter: 'brightness(0.92)', offset: 0.3 },
++        { transform: bend(-32, -1.6, 0.985), filter: 'brightness(0.97)', offset: 0.65 },
++        { transform: bend(0, 0, 1), filter: 'brightness(1)' },
++      ];
++  const spin = leaf.animate(frames, timing);
+   // Sombra que sobe com a folha: mais escura junto à lombada no meio da virada.
+   leaf.querySelector('.leaf-shade')?.animate(
+     [{ opacity: 0 }, { opacity: 1, offset: 0.55 }, { opacity: 0 }],
+@@ -2129,6 +2179,10 @@
+   document.addEventListener('keydown', onKeyDown);
+ 
+   // Deslizar o dedo na horizontal vira a página.
++  // Sem zoom de pinça nem de dois toques no leitor (pedido do Bruno):
++  // o viewport já trava a escala; aqui barramos o gesto do iOS e o dblclick.
++  document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
++  els.readerViewport.addEventListener('dblclick', (e) => e.preventDefault());
+   let touchStart = null;
+   els.readerViewport.addEventListener(
+     'touchstart',

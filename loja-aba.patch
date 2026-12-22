@@ -1,0 +1,105 @@
+--- a/public/app.js
++++ b/public/app.js
+@@ -2314,6 +2314,7 @@
+   els.clearShelf.addEventListener('click', clearShelf);
+   bindShelfFilters();
+   bindStore();
++  bindLibraryTabs();
+   els.coverInput.addEventListener('change', onCoverFileChosen);
+ }
+ 
+@@ -2535,10 +2536,20 @@
+   };
+ }
+ 
++async function fetchWithTimeout(url, ms = 9000) {
++  const controller = new AbortController();
++  const timer = setTimeout(() => controller.abort(), ms);
++  try {
++    return await fetch(url, { signal: controller.signal });
++  } finally {
++    clearTimeout(timer);
++  }
++}
++
+ async function searchGutenberg(query, lang) {
+   const params = new URLSearchParams({ search: query });
+   if (lang) params.set('languages', lang);
+-  const res = await fetch(`https://gutendex.com/books?${params}`);
++  const res = await fetchWithTimeout(`https://gutendex.com/books?${params}`);
+   if (!res.ok) throw new Error('Gutenberg fora do ar');
+   const data = await res.json();
+   return (data.results || []).slice(0, 18).map((book) => {
+@@ -2580,7 +2591,7 @@
+   params.append('fl[]', 'title');
+   params.append('fl[]', 'creator');
+   params.append('fl[]', 'downloads');
+-  const res = await fetch(`https://archive.org/advancedsearch.php?${params}`);
++  const res = await fetchWithTimeout(`https://archive.org/advancedsearch.php?${params}`, 12000);
+   if (!res.ok) throw new Error('Internet Archive fora do ar');
+   const data = await res.json();
+   return (data.response?.docs || []).map((doc) => ({
+@@ -2713,26 +2724,48 @@
+ 
+ async function runStoreSearch(query) {
+   const { grid, status, lang } = storeEls();
++  const loader = $('#store-loader');
+   if (!grid || storeState.loading) return;
+   storeState.loading = true;
+-  status.textContent = 'Buscando...';
++  status.textContent = 'Buscando nas duas fontes...';
++  if (loader) loader.hidden = false;
+   grid.replaceChildren();
+   const language = lang?.value ?? 'pt';
+-  const [gutenberg, archive] = await Promise.allSettled([
+-    searchGutenberg(query, language),
+-    searchArchive(query, language),
+-  ]);
+-  const items = [
+-    ...(gutenberg.status === 'fulfilled' ? gutenberg.value : []),
+-    ...(archive.status === 'fulfilled' ? archive.value : []),
+-  ].sort((a, b) => b.downloads - a.downloads);
+-  storeState.loading = false;
+-  if (!items.length) {
+-    status.textContent = 'Nada encontrado. Tenta outro título ou autor, ou muda o idioma.';
+-    return;
++  let found = 0;
++  let settled = 0;
++  const render = (items) => {
++    found += items.length;
++    for (const item of items) grid.append(buildStoreCard(item));
++    if (found) status.textContent = `${found} livros em domínio público. Baixar coloca direto na estante.`;
++  };
++  const done = () => {
++    settled += 1;
++    if (settled < 2) return;
++    storeState.loading = false;
++    if (loader) loader.hidden = true;
++    if (!found) status.textContent = 'Nada encontrado. Tenta outro título ou autor, ou muda o idioma.';
++  };
++  // Cada fonte entra na grade assim que responde; uma lenta não trava a outra.
++  searchArchive(query, language).then(render, () => {}).finally(done);
++  searchGutenberg(query, language).then(render, () => {}).finally(done);
++}
++
++function bindLibraryTabs() {
++  const tabs = document.querySelectorAll('.library-tab');
++  const library = $('#tab-library');
++  const store = $('#store-section');
++  if (!tabs.length || !library || !store) return;
++  for (const tab of tabs) {
++    tab.addEventListener('click', () => {
++      for (const t of tabs) {
++        t.classList.toggle('is-active', t === tab);
++        t.setAttribute('aria-selected', String(t === tab));
++      }
++      const showStore = tab.dataset.tab === 'store';
++      library.hidden = showStore;
++      store.hidden = !showStore;
++    });
+   }
+-  status.textContent = `${items.length} livros em domínio público. Baixar coloca direto na estante.`;
+-  for (const item of items) grid.append(buildStoreCard(item));
+ }
+ 
+ function bindStore() {

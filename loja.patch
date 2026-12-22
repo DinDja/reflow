@@ -1,0 +1,248 @@
+--- a/public/app.js
++++ b/public/app.js
+@@ -2313,6 +2313,7 @@
+   });
+   els.clearShelf.addEventListener('click', clearShelf);
+   bindShelfFilters();
++  bindStore();
+   els.coverInput.addEventListener('change', onCoverFileChosen);
+ }
+ 
+@@ -2516,6 +2517,237 @@
+ // ---------------------------------------------------------------------------
+ // Inicialização
+ // ---------------------------------------------------------------------------
++// ---------------------------------------------------------------------------
++// Loja de domínio público: Project Gutenberg (Gutendex) + Internet Archive.
++// Busca, capa e download direto para a estante. Texto puro vira blocos sem
++// passar pela extração de PDF; PDF do Archive entra pelo fluxo normal.
++// ---------------------------------------------------------------------------
++
++const storeState = { loading: false };
++
++function storeEls() {
++  return {
++    form: $('#store-form'),
++    query: $('#store-query'),
++    lang: $('#store-lang'),
++    grid: $('#store-grid'),
++    status: $('#store-status'),
++  };
++}
++
++async function searchGutenberg(query, lang) {
++  const params = new URLSearchParams({ search: query });
++  if (lang) params.set('languages', lang);
++  const res = await fetch(`https://gutendex.com/books?${params}`);
++  if (!res.ok) throw new Error('Gutenberg fora do ar');
++  const data = await res.json();
++  return (data.results || []).slice(0, 18).map((book) => {
++    const formats = book.formats || {};
++    const textUrl =
++      formats['text/plain; charset=utf-8'] ||
++      formats['text/plain; charset=us-ascii'] ||
++      formats['text/plain'] ||
++      null;
++    return {
++      source: 'Gutenberg',
++      id: `gutenberg-${book.id}`,
++      title: book.title || 'Sem título',
++      author: (book.authors || []).map((a) => a.name).join(', '),
++      coverUrl: formats['image/jpeg'] || null,
++      textUrl,
++      pdfUrl: null,
++      downloads: book.download_count || 0,
++    };
++  }).filter((b) => b.textUrl);
++}
++
++async function searchArchive(query, lang) {
++  const langName = lang === 'pt' ? 'portuguese' : lang === 'en' ? 'english' : '';
++  const q = [
++    `(${query})`,
++    'mediatype:(texts)',
++    langName ? `language:(${langName})` : '',
++    '-collection:(inlibrary)',
++  ].filter(Boolean).join(' AND ');
++  const params = new URLSearchParams({
++    q,
++    rows: '18',
++    page: '1',
++    output: 'json',
++    sort: 'downloads desc',
++  });
++  params.append('fl[]', 'identifier');
++  params.append('fl[]', 'title');
++  params.append('fl[]', 'creator');
++  params.append('fl[]', 'downloads');
++  const res = await fetch(`https://archive.org/advancedsearch.php?${params}`);
++  if (!res.ok) throw new Error('Internet Archive fora do ar');
++  const data = await res.json();
++  return (data.response?.docs || []).map((doc) => ({
++    source: 'Archive',
++    id: `archive-${doc.identifier}`,
++    identifier: doc.identifier,
++    title: Array.isArray(doc.title) ? doc.title[0] : doc.title || 'Sem título',
++    author: Array.isArray(doc.creator) ? doc.creator.join(', ') : doc.creator || '',
++    coverUrl: `https://archive.org/services/img/${doc.identifier}`,
++    textUrl: null,
++    pdfUrl: null,
++    downloads: doc.downloads || 0,
++  }));
++}
++
++async function archiveFileUrls(identifier) {
++  const res = await fetch(`https://archive.org/metadata/${identifier}`);
++  if (!res.ok) throw new Error('Não consegui listar os arquivos deste livro.');
++  const data = await res.json();
++  const files = data.files || [];
++  const text = files.find((f) => /_text\.txt$/i.test(f.name)) ||
++    files.find((f) => /\.txt$/i.test(f.name) && !/meta|files/i.test(f.name));
++  const pdf = files.find((f) => /\.pdf$/i.test(f.name));
++  const base = `https://archive.org/download/${identifier}/`;
++  return {
++    textUrl: text ? base + encodeURIComponent(text.name) : null,
++    pdfUrl: pdf ? base + encodeURIComponent(pdf.name) : null,
++  };
++}
++
++/** Texto puro (Gutenberg/Archive) -> blocos do leitor. */
++function textToBlocks(raw) {
++  let text = raw.replace(/\r\n?/g, '\n');
++  const start = text.search(/\*\*\* START OF (THE|THIS) PROJECT GUTENBERG[^\n]*\n/i);
++  if (start !== -1) text = text.slice(text.indexOf('\n', start) + 1);
++  const end = text.search(/\*\*\* END OF (THE|THIS) PROJECT GUTENBERG/i);
++  if (end !== -1) text = text.slice(0, end);
++  const blocks = [];
++  for (const chunk of text.split(/\n{2,}/)) {
++    const clean = chunk.replace(/\n/g, ' ').replace(/\s+/g, ' ').trim();
++    if (!clean) continue;
++    const isChapter = /^(cap[ií]tulo|chapter|parte|livro|pr[oó]logo|ep[ií]logo)\b/i.test(clean) && clean.length < 90;
++    const isHeading = clean.length < 70 && clean === clean.toUpperCase() && /[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/.test(clean);
++    blocks.push({ type: isChapter || isHeading ? 'h1' : 'p', text: clean });
++  }
++  return blocks;
++}
++
++async function downloadStoreBook(item, button) {
++  if (button) { button.disabled = true; button.textContent = 'Baixando...'; }
++  try {
++    let { textUrl, pdfUrl } = item;
++    if (item.source === 'Archive' && !textUrl && !pdfUrl) {
++      ({ textUrl, pdfUrl } = await archiveFileUrls(item.identifier));
++    }
++    if (!textUrl && pdfUrl) {
++      const res = await fetch(pdfUrl);
++      if (!res.ok) throw new Error('Download do PDF falhou.');
++      const blob = await res.blob();
++      await convertFile(new File([blob], `${slugify(item.title)}.pdf`, { type: 'application/pdf' }));
++      return;
++    }
++    if (!textUrl) throw new Error('Este item não tem texto nem PDF baixável.');
++    const res = await fetch(textUrl);
++    if (!res.ok) throw new Error('Download do texto falhou.');
++    const blocks = textToBlocks(await res.text());
++    if (blocks.length < 3) throw new Error('O texto veio vazio ou ilegível.');
++    const chars = blocks.reduce((n, b) => n + b.text.length, 0);
++    const doc = {
++      id: newBookId(),
++      title: item.title,
++      author: item.author,
++      blocks,
++      pageCount: Math.max(1, Math.round(chars / 1800)),
++      stats: { chars, readingMinutes: Math.max(1, Math.round(chars / 900)) },
++      createdAt: new Date().toISOString(),
++      filename: item.id,
++    };
++    let cover = null;
++    if (item.coverUrl) {
++      try {
++        const coverRes = await fetch(item.coverUrl);
++        if (coverRes.ok) cover = await coverRes.blob();
++      } catch { /* capa tipográfica cobre a falta */ }
++    }
++    const now = Date.now();
++    const book = { id: doc.id, addedAt: now, updatedAt: now, cover, doc };
++    await db.putBook(book);
++    state.shelf = [book, ...state.shelf.filter((b) => b.id !== book.id)];
++    state.progress[book.id] = { id: book.id, ratio: 0, page: 1, totalPages: 1, updatedAt: now };
++    renderShelf();
++    showToast(`"${item.title}" entrou na sua estante.`);
++    if (button) button.textContent = 'Na estante';
++  } catch (err) {
++    console.error('[loja] falha:', err);
++    showToast(err?.message || 'Não consegui baixar este livro.', 5000);
++    if (button) { button.disabled = false; button.textContent = 'Baixar'; }
++  }
++}
++
++function buildStoreCard(item) {
++  const card = document.createElement('article');
++  card.className = 'store-card';
++  const cover = document.createElement('div');
++  cover.className = 'store-cover';
++  if (item.coverUrl) {
++    const img = document.createElement('img');
++    img.src = item.coverUrl;
++    img.alt = '';
++    img.loading = 'lazy';
++    img.addEventListener('error', () => img.remove());
++    cover.append(img);
++  }
++  const title = document.createElement('h3');
++  title.textContent = item.title;
++  const author = document.createElement('p');
++  author.className = 'store-author';
++  author.textContent = item.author || 'Autor desconhecido';
++  const badge = document.createElement('span');
++  badge.className = 'store-badge';
++  badge.textContent = item.source;
++  const btn = document.createElement('button');
++  btn.type = 'button';
++  btn.className = 'store-download';
++  btn.textContent = 'Baixar';
++  btn.addEventListener('click', () => downloadStoreBook(item, btn));
++  card.append(cover, title, author, badge, btn);
++  return card;
++}
++
++async function runStoreSearch(query) {
++  const { grid, status, lang } = storeEls();
++  if (!grid || storeState.loading) return;
++  storeState.loading = true;
++  status.textContent = 'Buscando...';
++  grid.replaceChildren();
++  const language = lang?.value ?? 'pt';
++  const [gutenberg, archive] = await Promise.allSettled([
++    searchGutenberg(query, language),
++    searchArchive(query, language),
++  ]);
++  const items = [
++    ...(gutenberg.status === 'fulfilled' ? gutenberg.value : []),
++    ...(archive.status === 'fulfilled' ? archive.value : []),
++  ].sort((a, b) => b.downloads - a.downloads);
++  storeState.loading = false;
++  if (!items.length) {
++    status.textContent = 'Nada encontrado. Tenta outro título ou autor, ou muda o idioma.';
++    return;
++  }
++  status.textContent = `${items.length} livros em domínio público. Baixar coloca direto na estante.`;
++  for (const item of items) grid.append(buildStoreCard(item));
++}
++
++function bindStore() {
++  const { form, query } = storeEls();
++  if (!form) return;
++  form.addEventListener('submit', (event) => {
++    event.preventDefault();
++    const q = query.value.trim();
++    if (q) runStoreSearch(q);
++  });
++  // Vitrine inicial: clássicos em português, sem precisar buscar.
++  runStoreSearch('Machado de Assis');
++}
++
++
+ async function init() {
+   state.settings = loadSettings();
+   applySettings();

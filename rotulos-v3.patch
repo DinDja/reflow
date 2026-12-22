@@ -1,0 +1,52 @@
+--- a/public/extract-core.js
++++ b/public/extract-core.js
+@@ -176,7 +176,7 @@
+       for (const part of row.parts) {
+         if (text && prevEnd != null) {
+           const gap = part.x - prevEnd;
+-          if (gap > Math.max(0.5, part.size * 0.09) && !/\s$/.test(text) && !/^\s/.test(part.str)) {
++          if (gap > Math.max(0.2, part.size * 0.03) && !/\s$/.test(text) && !/^\s/.test(part.str)) {
+             text += ' ';
+           }
+         }
+@@ -232,7 +232,8 @@
+   'SUMÁRIO ÍNDICE APRESENTAÇÃO AGRADECIMENTOS DEDICATÓRIA EPÍGRAFE CONCLUSÃO REFERÊNCIAS ' +
+   'BIBLIOGRAFIA APÊNDICE ANEXO GLOSSÁRIO CRONOLOGIA BIOGRAFIA ORIGINAL PRIMEIRA SEGUNDA ' +
+   'TERCEIRA NOVA REVISTA AMPLIADA COMPLETA INTEGRAL CAPÍTULO PARTE LIVRO VOLUME TOMO ' +
+-  'ASSUNTO PÚBLICO REGISTRO FICHA CATALOGRÁFICA DIREITOS RESERVADOS EDITORA IMPRESSÃO ' +
++  'ASSUNTO PÚBLICO REGISTRO FICHA TÉCNICA CATALOGRÁFICA TÍTULO SUBTÍTULO BAIXE LIVROS LIVRO ' +
++  'EDITORA EDITORIAL PUBLICAÇÕES GRÁFICA OFFSET PAPEL MIOLO TIPO FONTE COMPOSTO DIREITOS RESERVADOS EDITORA IMPRESSÃO ' +
+   'REIMPRESSÃO TIRAGEM COLEÇÃO SÉRIE ORGANIZAÇÃO REVISÃO ILUSTRAÇÃO ILUSTRAÇÕES FOTOGRAFIA ' +
+   'UM UMA DOIS DUAS TRÊS QUATRO CINCO SEIS SETE OITO NOVE DEZ ' +
+   'PROJETO GRÁFICO DIAGRAMAÇÃO PRODUÇÃO EDITORIAL COORDENAÇÃO SUPERVISÃO PREPARAÇÃO'
+--- a/public/extract.js
++++ b/public/extract.js
+@@ -6,7 +6,7 @@
+ // no Node — veja public/extract-core.js.
+ 
+ import * as pdfjsLib from '/vendor/pdfjs/pdf.min.mjs';
+-import { extractDocument as extractWithPdfjs } from './extract-core.js?v=2';
++import { extractDocument as extractWithPdfjs } from './extract-core.js?v=3';
+ 
+ pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+ 
+--- a/public/app.js
++++ b/public/app.js
+@@ -1732,7 +1732,7 @@
+     // A extração acontece aqui, no navegador: o PDF não é enviado a servidor nenhum.
+     let extractDocument;
+     try {
+-      ({ extractDocument } = await import('./extract.js?v=2'));
++      ({ extractDocument } = await import('./extract.js?v=3'));
+     } catch (err) {
+       console.error('[converter] falha ao carregar o leitor de PDF:', err);
+       throw new Error('Não foi possível carregar o leitor de PDF. Recarregue a página e tente de novo.');
+@@ -1959,7 +1959,7 @@
+   try {
+     // O EPUB é montado aqui mesmo, com o documento do IndexedDB — sem servidor.
+     await wait(20);
+-    const { buildEpub } = await import('./epub.js?v=2');
++    const { buildEpub } = await import('./epub.js?v=3');
+     const cover = await epubCover(book);
+     const blob = new Blob([buildEpub(book.doc, cover)], { type: 'application/epub+zip' });
+     const url = URL.createObjectURL(blob);

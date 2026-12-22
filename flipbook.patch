@@ -1,0 +1,196 @@
+--- a/public/app.js
++++ b/public/app.js
+@@ -1313,29 +1313,50 @@
+   pending?.();
+ }
+ 
++/** Quadro da dobra em p (0 = página plana, 1 = folha virada). */
++function curlFrame(p) {
++  const bend = Math.sin(Math.PI * clamp(p, 0, 1));
++  return {
++    transform:
++      `perspective(1300px) rotateY(${(-92 * p).toFixed(2)}deg) ` +
++      `skewY(${(-3.2 * bend).toFixed(2)}deg) scaleX(${(1 - 0.045 * bend).toFixed(3)})`,
++    filter: `brightness(${(1 - 0.13 * bend).toFixed(3)})`,
++  };
++}
++
++function setCurl(leaf, p) {
++  const frame = curlFrame(p);
++  leaf.style.transform = frame.transform;
++  leaf.style.filter = frame.filter;
++  const shade = leaf.querySelector('.leaf-shade');
++  if (shade) shade.style.opacity = String(Math.sin(Math.PI * clamp(p, 0, 1)));
++}
++
++/** Anima a folha de p0 até p1 (arrasto solto: completa ou volta). */
++function animateCurlTo(leaf, p0, p1, done) {
++  const duration = Math.max(140, FLIP_DURATION_MS * Math.abs(p1 - p0));
++  const timing = { duration, easing: FLIP_EASING, fill: 'forwards' };
++  const spin = leaf.animate([curlFrame(p0), curlFrame(p1)], timing);
++  leaf.querySelector('.leaf-shade')?.animate(
++    [
++      { opacity: Math.sin(Math.PI * clamp(p0, 0, 1)) },
++      { opacity: Math.sin(Math.PI * clamp(p1, 0, 1)) },
++    ],
++    timing,
++  );
++  spin.finished.then(done).catch(() => {});
++}
++
+ /** Gira a folha em torno da lombada esquerda e a remove ao pousar. */
+ function animateFlipLeaf(leaf, forward) {
+   els.readerViewport.append(leaf);
+   state.flipLeaf = leaf;
+ 
+   const timing = { duration: FLIP_DURATION_MS, easing: FLIP_EASING, fill: 'forwards' };
+-  // Curva da folha: gira em torno da lombada com leve torção (skew) e
+-  // encolhimento no meio, imitando o papel dobrando em vez de uma placa rígida.
+-  const bend = (deg, skew, scale) =>
+-    `perspective(1300px) rotateY(${deg}deg) skewY(${skew}deg) scaleX(${scale})`;
+-  const frames = forward
+-    ? [
+-        { transform: bend(0, 0, 1), filter: 'brightness(1)' },
+-        { transform: bend(-32, -1.6, 0.985), filter: 'brightness(0.97)', offset: 0.35 },
+-        { transform: bend(-64, -2.6, 0.96), filter: 'brightness(0.92)', offset: 0.7 },
+-        { transform: bend(-92, -1, 0.98), filter: 'brightness(0.88)' },
+-      ]
+-    : [
+-        { transform: bend(-92, -1, 0.98), filter: 'brightness(0.88)' },
+-        { transform: bend(-64, -2.6, 0.96), filter: 'brightness(0.92)', offset: 0.3 },
+-        { transform: bend(-32, -1.6, 0.985), filter: 'brightness(0.97)', offset: 0.65 },
+-        { transform: bend(0, 0, 1), filter: 'brightness(1)' },
+-      ];
++  const frames = [0, 0.25, 0.5, 0.75, 1].map((t) => {
++    const p = forward ? t : 1 - t;
++    return { ...curlFrame(p), offset: t };
++  });
+   const spin = leaf.animate(frames, timing);
+   // Sombra que sobe com a folha: mais escura junto à lombada no meio da virada.
+   leaf.querySelector('.leaf-shade')?.animate(
+@@ -2183,37 +2204,97 @@
+   // o viewport já trava a escala; aqui barramos o gesto do iOS e o dblclick.
+   document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+   els.readerViewport.addEventListener('dblclick', (e) => e.preventDefault());
+-  let touchStart = null;
+-  els.readerViewport.addEventListener(
+-    'touchstart',
+-    (event) => {
+-      if (event.touches.length !== 1) {
+-        touchStart = null;
+-        return;
++  // Arrastar a página com o dedo/mouse: a folha dobra seguindo o arrasto,
++  // estilo flipbook. Soltar depois de ~1/3 completa a virada; antes, volta.
++  let drag = null;
++  const stageWidth = () => Math.max(1, els.readerStage.getBoundingClientRect().width);
++
++  function startDragFlip(forward) {
++    if (state.paginationBusy || anyPanelOpen() || !state.book) return null;
++    settleFlip();
++    const origin = state.page;
++    const target = origin + (forward ? 1 : -1);
++    const total = state.pageCount;
++    if (target < 0 || target >= total) return null;
++    const chunkIndex = findChunkForPage(target, state.chunks.length);
++    const sameChunk = chunkIndex === state.chunkIndex;
++    const commit = () => (sameChunk ? applyTransform() : renderCurrentChunk());
++    let leaf;
++    if (forward) {
++      leaf = buildFlipLeaf();
++      state.page = target;
++      state.chunkIndex = chunkIndex;
++      commit();
++    } else {
++      state.page = target;
++      state.chunkIndex = chunkIndex;
++      leaf = buildFlipLeaf();
++      state.page = origin;
++      state.chunkIndex = findChunkForPage(origin, state.chunks.length);
++    }
++    if (!leaf) return null;
++    els.readerViewport.append(leaf);
++    state.flipLeaf = leaf;
++    els.readerViewport.classList.add('is-dragging');
++    return { forward, origin, target, leaf, commit, reveal: 0 };
++  }
++
++  function endDragFlip(complete) {
++    const d = drag;
++    drag = null;
++    if (!d) return;
++    els.readerViewport.classList.remove('is-dragging');
++    const pNow = d.forward ? d.reveal : 1 - d.reveal;
++    const pEnd = complete ? (d.forward ? 1 : 0) : d.forward ? 0 : 1;
++    animateCurlTo(d.leaf, pNow, pEnd, () => {
++      if (state.flipLeaf === d.leaf) state.flipLeaf = null;
++      d.leaf.remove();
++      if (!d.forward && complete) {
++        state.page = d.target;
++        state.chunkIndex = findChunkForPage(d.target, state.chunks.length);
++        d.commit();
++      } else if (d.forward && !complete) {
++        state.page = d.origin;
++        state.chunkIndex = findChunkForPage(d.origin, state.chunks.length);
++        renderCurrentChunk();
+       }
+-      const touch = event.touches[0];
+-      touchStart = { x: touch.clientX, y: touch.clientY, time: performance.now() };
+-    },
+-    { passive: true },
+-  );
+-  els.readerViewport.addEventListener(
+-    'touchend',
+-    (event) => {
+-      const start = touchStart;
+-      touchStart = null;
+-      if (!start || anyPanelOpen() || !state.book) return;
+-      const touch = event.changedTouches[0];
+-      if (!touch) return;
+-      const dx = touch.clientX - start.x;
+-      const dy = touch.clientY - start.y;
+-      const elapsed = performance.now() - start.time;
+-      if (elapsed > 900 || Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
++      state.ratioAnchor = readingRatio();
++      updatePageUi();
++      updateChapterUi();
++      markProgressDirty();
++    });
++  }
++
++  let pointerStart = null;
++  els.readerViewport.addEventListener('pointerdown', (event) => {
++    if (event.pointerType === 'mouse' && event.button !== 0) return;
++    pointerStart = { x: event.clientX, y: event.clientY, time: performance.now(), id: event.pointerId };
++  });
++  els.readerViewport.addEventListener('pointermove', (event) => {
++    if (!pointerStart || event.pointerId !== pointerStart.id) return;
++    const dx = event.clientX - pointerStart.x;
++    const dy = event.clientY - pointerStart.y;
++    if (!drag) {
++      if (Math.abs(dx) < 14 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+       const selection = window.getSelection && window.getSelection();
+       if (selection && !selection.isCollapsed && selection.toString().trim().length > 1) return;
+-      goToPage(state.page + (dx < 0 ? 1 : -1));
+-    },
+-    { passive: true },
+-  );
++      drag = startDragFlip(dx < 0);
++      if (!drag) { pointerStart = null; return; }
++    }
++    drag.reveal = clamp(Math.abs(dx) / stageWidth(), 0, 1);
++    setCurl(drag.leaf, drag.forward ? drag.reveal : 1 - drag.reveal);
++  });
++  const finishPointer = (event) => {
++    if (!pointerStart || event.pointerId !== pointerStart.id) return;
++    const elapsed = Math.max(1, performance.now() - pointerStart.time);
++    const dx = event.clientX - pointerStart.x;
++    pointerStart = null;
++    if (!drag) return;
++    const velocity = Math.abs(dx) / elapsed; // px/ms
++    endDragFlip(drag.reveal > 0.32 || velocity > 0.55);
++  };
++  els.readerViewport.addEventListener('pointerup', finishPointer);
++  els.readerViewport.addEventListener('pointercancel', () => { pointerStart = null; if (drag) endDragFlip(false); });
+ 
+   window.addEventListener('pagehide', flushProgress);
+   document.addEventListener('visibilitychange', () => {

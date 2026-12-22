@@ -176,8 +176,11 @@ function linesFromGlyphs(glyphs) {
       for (const part of row.parts) {
         if (text && prevEnd != null) {
           const gap = part.x - prevEnd;
-          if (gap > Math.max(0.8, part.size * 0.16) && !/\s$/.test(text) && !/^\s/.test(part.str)) {
-            text += ' ';
+          if (gap > Math.max(0.2, part.size * 0.03) && !/\s$/.test(text) && !/^\s/.test(part.str)) {
+            // Vão largo = fronteira de palavra mesmo em texto espaçado letra a
+            // letra ("B A I X E" + vão + "L I V R O S"): marca com espaço duplo
+            // para o normalizeText saber onde a palavra termina.
+            text += gap > part.size * 0.55 ? '  ' : ' ';
           }
         }
         text += part.str;
@@ -213,12 +216,75 @@ const LIGATURES = {
   '\uFEFF': '',
 };
 
-function normalizeText(text) {
+
+// Texto com tracking largo chega letra a letra: "F I C H A  T É C N I C A"
+// (espaço duplo = fronteira de palavra, marcado em linesFromGlyphs).
+// Junta as letras de cada palavra: "FICHA TÉCNICA".
+function despaceLetters(text) {
+  const tokens = text.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length < 4) return text;
+  const singles = tokens.filter((t) => Array.from(t).length === 1).length;
+  if (singles / tokens.length < 0.6) return text;
   return text
+    .trim()
+    .split(/ {2,}/)
+    .map((word) => word.replace(/\s+/g, ''))
+    .join(' ');
+}
+
+function normalizeText(text) {
+  text = despaceLetters(text);
+  const cleaned = text
     .replace(/[\uFB00-\uFB06\u00AD\u200B-\u200D\uFEFF]/g, (ch) => LIGATURES[ch] ?? '')
     .replace(/\u00A0/g, ' ')
     .replace(/[ \t]+/g, ' ')
     .trim();
+  return splitMergedCaps(cleaned);
+}
+
+// Rótulos com tracking largo ("E S T A   E D I Ç Ã O") às vezes chegam sem o
+// espaço entre palavras: "ESTAEDIÇÃO", "SOBREESTAEDIÇÃO". Se a linha é toda em
+// caixa alta e um token se divide inteiro em palavras conhecidas de front
+// matter, devolve os espaços. Sem divisão completa, não mexe.
+const CAPS_WORDS = new Set((
+  'A O E DE DA DO DAS DOS EM NA NO NAS NOS POR PARA COM SEM SOBRE ESTA ESTE ESTAS ESTES ' +
+  'EDIÇÃO TRADUÇÃO CAPA AUTOR AUTORA OBRA TEXTO NOTAS NOTA PREFÁCIO POSFÁCIO INTRODUÇÃO ' +
+  'SUMÁRIO ÍNDICE APRESENTAÇÃO AGRADECIMENTOS DEDICATÓRIA EPÍGRAFE CONCLUSÃO REFERÊNCIAS ' +
+  'BIBLIOGRAFIA APÊNDICE ANEXO GLOSSÁRIO CRONOLOGIA BIOGRAFIA ORIGINAL PRIMEIRA SEGUNDA ' +
+  'TERCEIRA NOVA REVISTA AMPLIADA COMPLETA INTEGRAL CAPÍTULO PARTE LIVRO VOLUME TOMO ' +
+  'ASSUNTO PÚBLICO REGISTRO FICHA TÉCNICA CATALOGRÁFICA TÍTULO SUBTÍTULO BAIXE LIVROS LIVRO ' +
+  'EDITORA EDITORIAL PUBLICAÇÕES GRÁFICA OFFSET PAPEL MIOLO TIPO FONTE COMPOSTO DIREITOS RESERVADOS EDITORA IMPRESSÃO ' +
+  'REIMPRESSÃO TIRAGEM COLEÇÃO SÉRIE ORGANIZAÇÃO REVISÃO ILUSTRAÇÃO ILUSTRAÇÕES FOTOGRAFIA ' +
+  'UM UMA DOIS DUAS TRÊS QUATRO CINCO SEIS SETE OITO NOVE DEZ ' +
+  'PROJETO GRÁFICO DIAGRAMAÇÃO PRODUÇÃO EDITORIAL COORDENAÇÃO SUPERVISÃO PREPARAÇÃO'
+).split(' '));
+
+function splitMergedCaps(text) {
+  const letters = text.replace(/[^\p{L}]/gu, '');
+  if (letters.length < 6 || letters !== letters.toUpperCase() || letters === letters.toLowerCase()) {
+    return text;
+  }
+  return text.replace(/[\p{Lu}]{6,}/gu, (token) => {
+    const seg = segmentCaps(token);
+    return seg && seg.length >= 2 ? seg.join(' ') : token;
+  });
+}
+
+function segmentCaps(token) {
+  const n = token.length;
+  const dp = new Array(n + 1).fill(null);
+  dp[0] = [];
+  for (let i = 0; i < n; i++) {
+    if (!dp[i]) continue;
+    for (let j = i + 1; j <= n; j++) {
+      const word = token.slice(i, j);
+      if (CAPS_WORDS.has(word) && !dp[j]) dp[j] = [...dp[i], word];
+    }
+  }
+  const seg = dp[n];
+  // Exige pelo menos uma palavra "de verdade" para não fatiar siglas.
+  if (!seg || !seg.some((w) => w.length >= 4)) return null;
+  return seg;
 }
 
 // ---------------------------------------------------------------------------
@@ -384,11 +450,11 @@ function assembleDocument({ pages, info, filename, pageCount }) {
 
         join = score < 2;
         // Palavra hifenizada no fim da linha: junta sem hífen e sem espaço.
-        if (/[\p{L}]-$/u.test(prev.text) && !sizeChanged) join = true;
+        if (/[\p{L}][-\u2010\u2011]$/u.test(prev.text) && !sizeChanged) join = true;
       }
 
       if (join && para && prev) {
-        if (/[\p{L}]-$/u.test(prev.text)) para = para.slice(0, -1) + line.text;
+        if (/[\p{L}][-\u2010\u2011]$/u.test(prev.text)) para = para.slice(0, -1) + line.text;
         else para = `${para} ${line.text}`;
         paraLines += 1;
       } else {
@@ -457,6 +523,10 @@ function headingLevel(line, bodySize) {
 function cleanParagraph(text) {
   return text
     .replace(/\s+/g, ' ')
+    // Hífen de quebra de linha que sobrou na junção: "dis- cutida" -> "discutida".
+    // Só quando há espaço depois do hífen e a continuação é minúscula, para não
+    // tocar em compostos ("bem- vindo" não existe; travessão tem espaço antes).
+    .replace(/([\p{L}])[-\u2010\u2011]\s+(\p{Ll})/gu, '$1$2')
     .replace(/\s+([,.;:!?])/g, '$1')
     .trim();
 }

@@ -16,7 +16,10 @@ const CHUNK_CHARS = 12000;
  * Gera um EPUB 3 a partir do documento estruturado.
  * Devolve um Uint8Array com o arquivo .epub.
  */
-export function buildEpub(doc) {
+export function buildEpub(doc, cover = null) {
+  // cover: { bytes: Uint8Array, mediaType: 'image/jpeg' | 'image/png' } | null
+  const coverExt = cover?.mediaType === 'image/png' ? 'png' : 'jpg';
+  const coverHref = cover?.bytes?.length ? `cover.${coverExt}` : null;
   const lang = doc.language || 'pt-BR';
   const title = doc.title || 'Documento sem título';
   const chapters = splitChapters(doc);
@@ -26,7 +29,11 @@ export function buildEpub(doc) {
   const files = {};
   files['mimetype'] = [strToU8('application/epub+zip'), { level: 0 }];
   files['META-INF/container.xml'] = strToU8(containerXml());
-  files['OEBPS/content.opf'] = strToU8(contentOpf({ doc, title, lang, identifier, modified, chapters }));
+  files['OEBPS/content.opf'] = strToU8(contentOpf({ doc, title, lang, identifier, modified, chapters, coverHref, coverType: cover?.mediaType }));
+  if (coverHref) {
+    files[`OEBPS/${coverHref}`] = cover.bytes;
+    files['OEBPS/cover.xhtml'] = strToU8(coverXhtml({ title, lang, coverHref }));
+  }
   files['OEBPS/nav.xhtml'] = strToU8(navXhtml({ title, lang, chapters }));
   files['OEBPS/style.css'] = strToU8(STYLESHEET);
 
@@ -136,11 +143,17 @@ function containerXml() {
 `;
 }
 
-function contentOpf({ doc, title, lang, identifier, modified, chapters }) {
+function contentOpf({ doc, title, lang, identifier, modified, chapters, coverHref, coverType }) {
   const manifest = chapters
     .map((_, i) => `    <item id="ch-${i + 1}" href="chapter-${i + 1}.xhtml" media-type="application/xhtml+xml"/>`)
     .join('\n');
   const spine = chapters.map((_, i) => `    <itemref idref="ch-${i + 1}"/>`).join('\n');
+  const coverMeta = coverHref ? '\n    <meta name="cover" content="cover-image"/>' : '';
+  const coverItems = coverHref
+    ? `\n    <item id="cover-image" href="${coverHref}" media-type="${coverType || 'image/jpeg'}" properties="cover-image"/>` +
+      '\n    <item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>'
+    : '';
+  const coverSpine = coverHref ? '    <itemref idref="cover"/>\n' : '';
   const creator = doc.author ? `\n    <dc:creator>${escapeXml(doc.author)}</dc:creator>` : '';
 
   return `<?xml version="1.0" encoding="utf-8"?>
@@ -149,17 +162,33 @@ function contentOpf({ doc, title, lang, identifier, modified, chapters }) {
     <dc:identifier id="pub-id">${escapeXml(identifier)}</dc:identifier>
     <dc:title>${escapeXml(title)}</dc:title>
     <dc:language>${escapeXml(lang)}</dc:language>${creator}
-    <meta property="dcterms:modified">${escapeXml(modified)}</meta>
+    <meta property="dcterms:modified">${escapeXml(modified)}</meta>${coverMeta}
   </metadata>
   <manifest>
     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
-    <item id="css" href="style.css" media-type="text/css"/>
+    <item id="css" href="style.css" media-type="text/css"/>${coverItems}
 ${manifest}
   </manifest>
   <spine>
-${spine}
+${coverSpine}${spine}
   </spine>
 </package>
+`;
+}
+
+function coverXhtml({ title, lang, coverHref }) {
+  return `<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="${escapeXml(lang)}" lang="${escapeXml(lang)}">
+<head>
+  <meta charset="utf-8"/>
+  <title>${escapeXml(title)}</title>
+  <style>html,body{margin:0;padding:0}img{display:block;width:100%;height:auto}</style>
+</head>
+<body>
+  <img src="${coverHref}" alt="${escapeXml(title)}"/>
+</body>
+</html>
 `;
 }
 

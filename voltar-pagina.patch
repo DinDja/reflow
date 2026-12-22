@@ -1,0 +1,37 @@
+--- a/public/app.js
++++ b/public/app.js
+@@ -1501,14 +1501,14 @@
+ function animateFlipLeaf(leaf, forward) {
+   els.readerViewport.append(leaf);
+   state.flipLeaf = leaf;
+-  setCurl(leaf, forward ? 0 : 1, forward);
++  setCurl(leaf, forward ? 0 : 1, true);
+   animateCurlTo(leaf, forward ? 0 : 1, forward ? 1 : 0, () => {
+     const pending = state.flipApply;
+     state.flipApply = null;
+     pending?.();
+     if (state.flipLeaf === leaf) state.flipLeaf = null;
+     leaf.remove();
+-  }, forward);
++  }, true);
+ }
+ 
+ function goToPage(index) {
+@@ -2395,7 +2395,7 @@
+       updatePageUi();
+       updateChapterUi();
+       markProgressDirty();
+-    }, d.forward, d.corner);
++    }, true, d.corner);
+   }
+ 
+   let pointerStart = null;
+@@ -2416,7 +2416,7 @@
+       if (!drag) { pointerStart = null; return; }
+     }
+     drag.reveal = clamp(Math.abs(dx) / stageWidth(), 0, 1);
+-    setCurl(drag.leaf, drag.forward ? drag.reveal : 1 - drag.reveal, drag.forward, drag.corner);
++    setCurl(drag.leaf, drag.forward ? drag.reveal : 1 - drag.reveal, true, drag.corner);
+   });
+   const finishPointer = (event) => {
+     if (!pointerStart || event.pointerId !== pointerStart.id) return;

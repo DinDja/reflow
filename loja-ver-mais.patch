@@ -1,0 +1,107 @@
+--- a/public/app.js
++++ b/public/app.js
+@@ -2524,7 +2524,7 @@
+ // passar pela extração de PDF; PDF do Archive entra pelo fluxo normal.
+ // ---------------------------------------------------------------------------
+ 
+-const storeState = { loading: false };
++const storeState = { loading: false, query: '', lang: 'pt', page: 1, more: { gutenberg: true, archive: true } };
+ 
+ function storeEls() {
+   return {
+@@ -2546,12 +2546,13 @@
+   }
+ }
+ 
+-async function searchGutenberg(query, lang) {
+-  const params = new URLSearchParams({ search: query });
++async function searchGutenberg(query, lang, page = 1) {
++  const params = new URLSearchParams({ search: query, page: String(page) });
+   if (lang) params.set('languages', lang);
+   const res = await fetchWithTimeout(`https://gutendex.com/books?${params}`);
+   if (!res.ok) throw new Error('Gutenberg fora do ar');
+   const data = await res.json();
++  storeState.more.gutenberg = Boolean(data.next);
+   return (data.results || []).slice(0, 18).map((book) => {
+     const formats = book.formats || {};
+     const textUrl =
+@@ -2572,7 +2573,7 @@
+   }).filter((b) => b.textUrl);
+ }
+ 
+-async function searchArchive(query, lang) {
++async function searchArchive(query, lang, page = 1) {
+   const langName = lang === 'pt' ? 'portuguese' : lang === 'en' ? 'english' : '';
+   const q = [
+     `(${query})`,
+@@ -2583,7 +2584,7 @@
+   const params = new URLSearchParams({
+     q,
+     rows: '18',
+-    page: '1',
++    page: String(page),
+     output: 'json',
+     sort: 'downloads desc',
+   });
+@@ -2594,6 +2595,7 @@
+   const res = await fetchWithTimeout(`https://archive.org/advancedsearch.php?${params}`, 12000);
+   if (!res.ok) throw new Error('Internet Archive fora do ar');
+   const data = await res.json();
++  storeState.more.archive = page * 18 < (data.response?.numFound || 0);
+   return (data.response?.docs || []).map((doc) => ({
+     source: 'Archive',
+     id: `archive-${doc.identifier}`,
+@@ -2722,15 +2724,25 @@
+   return card;
+ }
+ 
+-async function runStoreSearch(query) {
++async function runStoreSearch(query, append = false) {
+   const { grid, status, lang } = storeEls();
+   const loader = $('#store-loader');
+   if (!grid || storeState.loading) return;
+   storeState.loading = true;
+   status.textContent = 'Buscando nas duas fontes...';
+   if (loader) loader.hidden = false;
+-  grid.replaceChildren();
+-  const language = lang?.value ?? 'pt';
++  const moreBtn = $('#store-more');
++  if (moreBtn) moreBtn.hidden = true;
++  if (!append) {
++    grid.replaceChildren();
++    storeState.query = query;
++    storeState.lang = lang?.value ?? 'pt';
++    storeState.page = 1;
++    storeState.more = { gutenberg: true, archive: true };
++  } else {
++    storeState.page += 1;
++  }
++  const language = storeState.lang;
+   let found = 0;
+   let settled = 0;
+   const render = (items) => {
+@@ -2743,11 +2755,13 @@
+     if (settled < 2) return;
+     storeState.loading = false;
+     if (loader) loader.hidden = true;
+-    if (!found) status.textContent = 'Nada encontrado. Tenta outro título ou autor, ou muda o idioma.';
++    if (!found && !append) status.textContent = 'Nada encontrado. Tenta outro título ou autor, ou muda o idioma.';
++    const moreBtn = $('#store-more');
++    if (moreBtn) moreBtn.hidden = !(storeState.more.gutenberg || storeState.more.archive);
+   };
+   // Cada fonte entra na grade assim que responde; uma lenta não trava a outra.
+-  searchArchive(query, language).then(render, () => {}).finally(done);
+-  searchGutenberg(query, language).then(render, () => {}).finally(done);
++  if (storeState.more.archive) searchArchive(storeState.query, language, storeState.page).then(render, () => {}).finally(done); else done();
++  if (storeState.more.gutenberg) searchGutenberg(storeState.query, language, storeState.page).then(render, () => {}).finally(done); else done();
+ }
+ 
+ function bindLibraryTabs() {
+@@ -2776,6 +2790,7 @@
+     const q = query.value.trim();
+     if (q) runStoreSearch(q);
+   });
++  $('#store-more')?.addEventListener('click', () => runStoreSearch(storeState.query, true));
+   // Vitrine inicial: clássicos em português, sem precisar buscar.
+   runStoreSearch('Machado de Assis');
+ }

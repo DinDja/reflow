@@ -1,0 +1,19 @@
+--- a/public/app.js
++++ b/public/app.js
+@@ -2316,6 +2316,7 @@
+   bindStore();
+   bindLibraryTabs();
+   bindConfigPage();
++  $('#fab-pdf')?.addEventListener('click', () => els.fileInput?.click());
+   els.coverInput.addEventListener('change', onCoverFileChosen);
+ }
+ 
+@@ -2782,6 +2783,8 @@
+       const config = $('#config-section');
+       if (config) config.hidden = target !== 'config';
+       if (target === 'config') syncConfigPage();
++      const fab = $('#fab-pdf');
++      if (fab) fab.hidden = target !== 'library';
+     });
+   }
+ }

@@ -1,0 +1,207 @@
+--- a/public/app.js
++++ b/public/app.js
+@@ -87,7 +87,8 @@
+ 
+ const state = {
+   book: null, // livro aberto: { id, doc, cover, ... }
+-  shelf: [], // livros guardados no IndexedDB
++  shelf: [],
++  shelfFilter: { q: '', status: 'all', sort: 'recent' }, // livros guardados no IndexedDB
+   progress: {}, // { [id]: { ratio, page, totalPages, updatedAt } }
+   settings: loadSettings(),
+ 
+@@ -150,6 +151,10 @@
+   shelfCount: $('#shelf-count'),
+   shelfList: $('#shelf-list'),
+   clearShelf: $('#clear-shelf'),
++  shelfSearch: $('#shelf-search'),
++  shelfStatus: $('#shelf-status'),
++  shelfSort: $('#shelf-sort'),
++  shelfNone: $('#shelf-none'),
+ 
+   readerBar: $('#reader-bar'),
+   readerBarTitle: $('#reader-bar-title'),
+@@ -305,8 +310,57 @@
+   }
+ 
+   els.shelfSection.hidden = false;
+-  els.shelfCount.textContent = `${state.shelf.length} ${state.shelf.length === 1 ? 'livro' : 'livros'}`;
+-  for (const book of state.shelf) els.shelfList.append(buildBookCard(book));
++  const visible = filteredShelf();
++  els.shelfCount.textContent =
++    visible.length === state.shelf.length
++      ? `${state.shelf.length} ${state.shelf.length === 1 ? 'livro' : 'livros'}`
++      : `${visible.length} de ${state.shelf.length}`;
++  for (const book of visible) els.shelfList.append(buildBookCard(book));
++  if (els.shelfNone) els.shelfNone.hidden = visible.length > 0;
++}
++
++function filteredShelf() {
++  const { q, status, sort } = state.shelfFilter || { q: '', status: 'all', sort: 'recent' };
++  const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
++  const needle = norm(q).trim();
++  let list = state.shelf.filter((book) => {
++    const doc = book.doc || {};
++    if (needle && !norm(`${doc.title || ''} ${doc.author || ''}`).includes(needle)) return false;
++    if (status !== 'all') {
++      const { percent } = progressFor(book.id);
++      if (status === 'unread' && percent > 0) return false;
++      if (status === 'reading' && (percent === 0 || percent >= 98)) return false;
++      if (status === 'done' && percent < 98) return false;
++    }
++    return true;
++  });
++  const byTitle = (a, b) => String(a.doc?.title || '').localeCompare(String(b.doc?.title || ''), 'pt-BR');
++  if (sort === 'title') list = list.slice().sort(byTitle);
++  else if (sort === 'author') list = list.slice().sort((a, b) => String(a.doc?.author || '').localeCompare(String(b.doc?.author || ''), 'pt-BR') || byTitle(a, b));
++  else if (sort === 'progress') list = list.slice().sort((a, b) => progressFor(b.id).percent - progressFor(a.id).percent);
++  else if (sort === 'pages') list = list.slice().sort((a, b) => (b.doc?.pageCount || 0) - (a.doc?.pageCount || 0));
++  else list = list.slice().sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
++  return list;
++}
++
++function bindShelfFilters() {
++  els.shelfSearch?.addEventListener('input', () => {
++    state.shelfFilter.q = els.shelfSearch.value;
++    renderShelf();
++  });
++  els.shelfSort?.addEventListener('change', () => {
++    state.shelfFilter.sort = els.shelfSort.value;
++    renderShelf();
++  });
++  els.shelfStatus?.addEventListener('click', (event) => {
++    const btn = event.target.closest('[data-status]');
++    if (!btn) return;
++    state.shelfFilter.status = btn.dataset.status;
++    for (const chip of els.shelfStatus.querySelectorAll('.chip')) {
++      chip.classList.toggle('is-active', chip === btn);
++    }
++    renderShelf();
++  });
+ }
+ 
+ function buildBookCard(book) {
+@@ -1292,13 +1346,26 @@
+   flow.style.transform = `translateX(${-localPage() * pageStep()}px)`;
+   front.append(flow);
+ 
++  const shadow = document.createElement('div');
++  shadow.className = 'leaf-shadow';
++
+   const flap = document.createElement('div');
+   flap.className = 'leaf-flap';
++  // Verso do papel: o mesmo texto refletido sobre a linha da dobra,
++  // apagado como tinta vista através da folha.
++  const flapContent = document.createElement('div');
++  flapContent.className = 'leaf-flap-content';
++  const flapFlow = document.createElement('article');
++  flapFlow.className = 'reader-flow';
++  flapFlow.lang = els.readerFlow.lang || 'pt-BR';
++  flapFlow.append(...buildChunkNodes(chunk).nodes);
++  flapFlow.style.transform = `translateX(${-localPage() * pageStep()}px)`;
++  flapContent.append(flapFlow);
+   const flapShade = document.createElement('div');
+   flapShade.className = 'leaf-flap-shade';
+-  flap.append(flapShade);
++  flap.append(flapContent, flapShade);
+ 
+-  leaf.append(front, flap);
++  leaf.append(shadow, front, flap);
+   return leaf;
+ }
+ 
+@@ -1340,7 +1407,7 @@
+  * Dobra a folha em p (0 = plana, 1 = virada), arrastando o canto inferior
+  * no sentido da virada, com leve arco vertical como no turn.js.
+  */
+-function setCurl(leaf, p, forward = true) {
++function setCurl(leaf, p, forward = true, corner = 'bottom') {
+   const W = Number(leaf.dataset.width) || leaf.clientWidth || 1;
+   const H = Number(leaf.dataset.height) || leaf.clientHeight || 1;
+   const front = leaf.querySelector('.leaf-front');
+@@ -1353,10 +1420,11 @@
+     return;
+   }
+   const cx = forward ? W : 0;
+-  const cy = H;
++  const cy = corner === 'top' ? 0 : H;
+   // Ponto do dedo: sai do canto, cruza a página e termina do outro lado.
+   const px = forward ? W - p * 2.2 * W : p * 2.2 * W;
+-  const py = H - Math.sin(Math.PI * Math.min(1, p * 1.15)) * H * 0.16;
++  const arc = Math.sin(Math.PI * Math.min(1, p * 1.15)) * H * 0.16;
++  const py = corner === 'top' ? arc : H - arc;
+   const mx = (cx + px) / 2;
+   const my = (cy + py) / 2;
+   const nx = cx - px;
+@@ -1368,6 +1436,24 @@
+   const flapPoly = cutPoly.map((pt) => reflectPoint(pt, mx, my, nx, ny));
+   front.style.clipPath = polyCss(frontPoly);
+   flap.style.clipPath = polyCss(flapPoly);
++  const shadow = leaf.querySelector('.leaf-shadow');
++  if (shadow) {
++    shadow.style.clipPath = polyCss(flapPoly);
++    shadow.style.opacity = String(0.55 * Math.sin(Math.PI * p));
++  }
++  const flapContent = flap.querySelector('.leaf-flap-content');
++  if (flapContent) {
++    // Reflexão sobre a linha da dobra: R = 2uu^T - I, t = M - R*M.
++    const len = Math.hypot(nx, ny) || 1;
++    const ux = -ny / len;
++    const uy = nx / len;
++    const a = 2 * ux * ux - 1;
++    const b = 2 * ux * uy;
++    const d = 2 * uy * uy - 1;
++    const e = mx - (a * mx + b * my);
++    const f = my - (b * mx + d * my);
++    flapContent.style.transform = `matrix(${a.toFixed(4)}, ${b.toFixed(4)}, ${b.toFixed(4)}, ${d.toFixed(4)}, ${e.toFixed(1)}, ${f.toFixed(1)})`;
++  }
+   const shade = flap.querySelector('.leaf-flap-shade');
+   if (shade) {
+     const angle = Math.atan2(ny, nx);
+@@ -1380,14 +1466,14 @@
+ }
+ 
+ /** Anima a folha de p0 até p1 com easing suave (arrasto solto ou virada). */
+-function animateCurlTo(leaf, p0, p1, done, forward = true) {
++function animateCurlTo(leaf, p0, p1, done, forward = true, corner = 'bottom') {
+   const duration = Math.max(240, 820 * Math.abs(p1 - p0));
+   const start = performance.now();
+   const ease = (t) => 1 - Math.pow(1 - t, 3);
+   const step = (now) => {
+     if (!leaf.isConnected) return;
+     const t = clamp((now - start) / duration, 0, 1);
+-    setCurl(leaf, p0 + (p1 - p0) * ease(t), forward);
++    setCurl(leaf, p0 + (p1 - p0) * ease(t), forward, corner);
+     if (t < 1) requestAnimationFrame(step);
+     else done?.();
+   };
+@@ -2226,6 +2312,7 @@
+     jumpTo(0);
+   });
+   els.clearShelf.addEventListener('click', clearShelf);
++  bindShelfFilters();
+   els.coverInput.addEventListener('change', onCoverFileChosen);
+ }
+ 
+@@ -2308,7 +2395,7 @@
+       updatePageUi();
+       updateChapterUi();
+       markProgressDirty();
+-    }, d.forward);
++    }, d.forward, d.corner);
+   }
+ 
+   let pointerStart = null;
+@@ -2325,10 +2412,11 @@
+       const selection = window.getSelection && window.getSelection();
+       if (selection && !selection.isCollapsed && selection.toString().trim().length > 1) return;
+       drag = startDragFlip(dx < 0);
++      if (drag) drag.corner = pointerStart.y < els.readerStage.getBoundingClientRect().top + els.readerStage.clientHeight / 2 ? 'top' : 'bottom';
+       if (!drag) { pointerStart = null; return; }
+     }
+     drag.reveal = clamp(Math.abs(dx) / stageWidth(), 0, 1);
+-    setCurl(drag.leaf, drag.forward ? drag.reveal : 1 - drag.reveal, drag.forward);
++    setCurl(drag.leaf, drag.forward ? drag.reveal : 1 - drag.reveal, drag.forward, drag.corner);
+   });
+   const finishPointer = (event) => {
+     if (!pointerStart || event.pointerId !== pointerStart.id) return;
