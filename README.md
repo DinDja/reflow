@@ -1,7 +1,9 @@
 # Reflow
 
-Leitor pessoal de PDFs que roda no seu computador. Você envia um PDF, ele vira um
-livro de texto fluido com **estante local**, **páginas numeradas** e exportação
+Leitor pessoal de PDFs e EPUBs que roda no seu computador. Você envia um PDF e ele vira um
+livro de texto fluido; um EPUB abre direto, sem conversão, com capítulos, capa e
+metadados do próprio arquivo. Tudo com **estante local**, **páginas numeradas**,
+**busca no livro**, **marcadores**, temas de leitura estilo Apple Books e exportação
 **EPUB** para Kindle / Apple Books.
 
 Sem framework, sem build e sem CDN: HTML, CSS e JavaScript direto, servidos por um

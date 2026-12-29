@@ -1,16 +1,16 @@
 <!doctype html>
-<html lang="pt-BR" data-theme="light">
+<html lang="pt-BR" data-theme="original">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#f7f3ea">
+  <meta name="theme-color" content="#000000">
   <meta name="description" content="Reflow — leitor pessoal de PDFs com estante local.">
   <title>Reflow — minha estante</title>
   <script>
     // Aplica o tema salvo antes do CSS pintar a página (evita "flash" claro→escuro).
     try {
       var savedSettings = JSON.parse(localStorage.getItem('reflow.settings.v1') || '{}');
-      if (savedSettings && ['light', 'sepia', 'dark'].indexOf(savedSettings.theme) !== -1) {
+      if (savedSettings && ['original', 'silencioso', 'papel', 'negrito', 'relaxante', 'foco', 'light', 'sepia', 'dark'].indexOf(savedSettings.theme) !== -1) {
         document.documentElement.dataset.theme = savedSettings.theme;
       }
     } catch (e) {}
@@ -43,6 +43,8 @@
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C10.6 5.2 8.6 4.5 6.5 4.5H4v14h2.5c2.1 0 4.1.7 5.5 2 1.4-1.3 3.4-2 5.5-2H20v-14h-2.5c-2.1 0-4.1.7-5.5 2zM12 6.5v14"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.1"/><path d="M12 2.6v2.2M12 19.2v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.6 12h2.2M19.2 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.2 14.2A8.3 8.3 0 0 1 9.8 3.8a8.4 8.4 0 1 0 10.4 10.4z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.2"/><circle cx="8.6" cy="9.8" r="1.5"/><path d="M4 16.4l4.6-4a1.4 1.4 0 0 1 1.8 0l3.2 2.8 2.2-1.9a1.4 1.4 0 0 1 1.8 0L20 15.6"/></symbol>
   </svg>
 
@@ -71,20 +73,20 @@
         <button type="button" role="tab" class="library-tab" data-tab="config" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Configurações</span></button>
       </nav>
       <div id="tab-library">
-      <section class="upload-panel" id="upload-card" aria-label="Adicionar PDF">
-        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Escolher um arquivo PDF para adicionar à estante">
-          <input type="file" id="file-input" accept="application/pdf,.pdf" hidden>
+      <section class="upload-panel" id="upload-card" aria-label="Adicionar PDF ou EPUB">
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Escolher um arquivo PDF ou EPUB para adicionar à estante">
+          <input type="file" id="file-input" accept="application/pdf,.pdf,application/epub+zip,.epub" hidden>
           <svg class="drop-svg" viewBox="0 0 48 56" aria-hidden="true">
             <path d="M9 2.5h20l10 10V49a4.5 4.5 0 0 1-4.5 4.5h-25A4.5 4.5 0 0 1 5 49V7A4.5 4.5 0 0 1 9.5 2.5z" fill="currentColor" opacity=".07"></path>
             <path d="M9 2.5h20l10 10V49a4.5 4.5 0 0 1-4.5 4.5h-25A4.5 4.5 0 0 1 5 49V7A4.5 4.5 0 0 1 9.5 2.5z" fill="none" stroke="currentColor" stroke-width="2"></path>
             <path d="M29 2.5v10h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
-            <text x="24" y="36" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="800" letter-spacing=".4" fill="currentColor">PDF</text>
+            <text x="24" y="36" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9" font-weight="800" letter-spacing=".4" fill="currentColor">PDF·EPUB</text>
           </svg>
           <span class="drop-copy">
-            <span class="drop-title">Arraste seu PDF aqui</span>
+            <span class="drop-title">Arraste seu PDF ou EPUB aqui</span>
             <span class="drop-sub">ou toque para escolher · até 80 MB</span>
           </span>
-          <span class="drop-cta">Escolher PDF</span>
+          <span class="drop-cta">Escolher arquivo</span>
         </div>
 
         <div class="upload-foot">
@@ -159,9 +161,9 @@
           <div class="setting-row">
             <span class="setting-label">Tema</span>
             <div class="segmented" id="config-theme" role="group" aria-label="Tema">
-              <button type="button" data-theme="light">Claro</button>
-              <button type="button" data-theme="sepia">Sépia</button>
-              <button type="button" data-theme="dark">Escuro</button>
+              <button type="button" data-theme="papel">Papel</button>
+              <button type="button" data-theme="relaxante">Relaxante</button>
+              <button type="button" data-theme="original">Original</button>
             </div>
           </div>
           <div class="setting-row setting-row-inline">
@@ -201,11 +203,11 @@
 
         <div class="config-card">
           <h3>Sobre</h3>
-          <p class="config-info">Reflow, leitor pessoal de PDF. Seus arquivos são processados e guardados localmente, sem envio a servidor. A loja busca livros em domínio público no Project Gutenberg e no Internet Archive.</p>
+          <p class="config-info">Reflow, leitor pessoal de PDF e EPUB. Seus arquivos são processados e guardados localmente, sem envio a servidor. A loja busca livros em domínio público no Project Gutenberg e no Internet Archive.</p>
         </div>
       </section>
-      <button type="button" class="fab-pdf" id="fab-pdf" aria-label="Adicionar PDF">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2.5h7L19 7.5v13a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 20.5v-16A1.5 1.5 0 0 1 7.5 3z" fill="none" stroke="currentColor" stroke-width="1.7" transform="translate(-.5 -.5)"/><path d="M13.5 2.5v5.5H19" fill="none" stroke="currentColor" stroke-width="1.7"/><text x="12" y="18.5" text-anchor="middle" font-size="5.2" font-weight="800" fill="currentColor" font-family="ui-sans-serif, system-ui, sans-serif">PDF</text></svg>
+      <button type="button" class="fab-pdf" id="fab-pdf" aria-label="Adicionar PDF ou EPUB">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2.5h7L19 7.5v13a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 20.5v-16A1.5 1.5 0 0 1 7.5 3z" fill="none" stroke="currentColor" stroke-width="1.7" transform="translate(-.5 -.5)"/><path d="M13.5 2.5v5.5H19" fill="none" stroke="currentColor" stroke-width="1.7"/><text x="12" y="18.5" text-anchor="middle" font-size="5.2" font-weight="800" fill="currentColor" font-family="ui-sans-serif, system-ui, sans-serif">LIVRO</text></svg>
       </button>
     </main>
 
@@ -218,12 +220,20 @@
     <header class="reader-bar" id="reader-bar">
       <div class="reader-bar-inner">
         <button type="button" class="icon-btn bar-back" id="back-btn" aria-label="Voltar à estante">
-          <svg aria-hidden="true"><use href="#i-back"></use></svg>
+          <svg aria-hidden="true"><use href="#i-x"></use></svg>
           <span class="btn-label">Estante</span>
         </button>
         <div class="reader-bar-title" id="reader-bar-title"></div>
         <div class="reader-actions">
-          <button type="button" class="icon-btn" id="toc-btn" aria-label="Abrir sumário" aria-haspopup="dialog">
+          <button type="button" class="icon-btn" id="search-btn" aria-label="Buscar no livro" aria-haspopup="dialog">
+            <svg aria-hidden="true"><use href="#i-search"></use></svg>
+            <span class="btn-label">Buscar</span>
+          </button>
+          <button type="button" class="icon-btn" id="bookmark-btn" aria-label="Marcar esta página" aria-pressed="false">
+            <svg aria-hidden="true"><use href="#i-bookmark"></use></svg>
+            <span class="btn-label">Marcador</span>
+          </button>
+          <button type="button" class="icon-btn" id="toc-btn" aria-label="Abrir capítulos" aria-haspopup="dialog">
             <svg aria-hidden="true"><use href="#i-list"></use></svg>
             <span class="btn-label">Sumário</span>
           </button>
@@ -271,73 +281,96 @@
   <div class="scrim" id="toc-scrim" hidden></div>
   <aside class="toc-drawer" id="toc-drawer" role="dialog" aria-modal="true" aria-labelledby="toc-title" hidden>
     <div class="drawer-head">
-      <div>
-        <p class="drawer-kicker">Neste documento</p>
-        <h2 id="toc-title">Sumário</h2>
-      </div>
-      <button type="button" class="icon-btn" id="toc-close" aria-label="Fechar sumário">
+      <button type="button" class="icon-btn sheet-close" id="toc-close" aria-label="Fechar capítulos">
         <svg aria-hidden="true"><use href="#i-x"></use></svg>
       </button>
+      <div class="drawer-title-wrap">
+        <h2 id="toc-title">Capítulos</h2>
+        <p class="drawer-page" id="toc-page"></p>
+      </div>
+    </div>
+    <div class="sheet-tabs" role="tablist" aria-label="Capítulos, marcadores e destaques">
+      <button type="button" role="tab" class="sheet-tab is-active" data-toc-tab="chapters" aria-selected="true">Capítulos</button>
+      <button type="button" role="tab" class="sheet-tab" data-toc-tab="bookmarks" aria-selected="false">Marcadores</button>
+      <button type="button" role="tab" class="sheet-tab" data-toc-tab="highlights" aria-selected="false">Destaques</button>
     </div>
     <nav class="toc-list" id="toc-list" aria-label="Capítulos"></nav>
+    <div class="toc-list" id="bookmark-list" aria-label="Marcadores" hidden></div>
+    <div class="toc-list" id="highlight-list" aria-label="Destaques" hidden>
+      <p class="toc-empty">Nenhum destaque ainda. Destaques de texto entram numa próxima rodada; por enquanto, use os marcadores para guardar páginas.</p>
+    </div>
   </aside>
 
   <!-- ===================== APARÊNCIA ===================== -->
   <div class="scrim" id="settings-scrim" hidden></div>
   <section class="settings-sheet" id="settings-sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
     <div class="sheet-head">
-      <div>
-        <p class="drawer-kicker">Leitura do seu jeito</p>
-        <h2 id="settings-title">Aparência</h2>
-      </div>
-      <button type="button" class="icon-btn" id="settings-close" aria-label="Fechar aparência">
+      <button type="button" class="icon-btn sheet-close" id="settings-close" aria-label="Fechar temas e ajustes">
         <svg aria-hidden="true"><use href="#i-x"></use></svg>
       </button>
+      <h2 id="settings-title">Temas e Ajustes</h2>
     </div>
 
-    <div class="setting-row setting-row-inline">
-      <div>
-        <span class="setting-label" id="size-label">Tamanho do texto</span>
-        <span class="setting-hint" id="size-hint">20 px</span>
+    <div class="aa-row">
+      <div class="aa-pill" role="group" aria-label="Tamanho do texto">
+        <button type="button" id="font-minus" aria-label="Diminuir tamanho do texto"><span class="aa-small">A</span></button>
+        <button type="button" id="font-plus" aria-label="Aumentar tamanho do texto"><span class="aa-big">A</span></button>
       </div>
-      <div class="stepper" role="group" aria-labelledby="size-label">
-        <button type="button" class="icon-btn" id="font-minus" aria-label="Diminuir tamanho do texto">
-          <svg aria-hidden="true"><use href="#i-minus"></use></svg>
-        </button>
-        <button type="button" class="stepper-value" id="font-value" aria-label="Tamanho do texto: 20 pixels. Toque para restaurar.">Aa</button>
-        <button type="button" class="icon-btn" id="font-plus" aria-label="Aumentar tamanho do texto">
-          <svg aria-hidden="true"><use href="#i-plus"></use></svg>
-        </button>
-      </div>
+      <span class="aa-size" id="size-hint">20 px</span>
+      <button type="button" class="aa-pill aa-pill-single" id="font-value" aria-label="Tamanho do texto: 20 pixels. Toque para restaurar.">Aa</button>
     </div>
 
-    <div class="setting-row">
-      <span class="setting-label" id="leading-label">Entrelinha</span>
-      <div class="segmented" id="leading-control" role="group" aria-labelledby="leading-label">
-        <button type="button" data-leading="1.45">Compacta</button>
-        <button type="button" data-leading="1.65">Padrão</button>
-        <button type="button" data-leading="1.9">Ampla</button>
-      </div>
+    <div class="brightness-row">
+      <svg class="brightness-icon brightness-icon-low" aria-hidden="true"><use href="#i-sun"></use></svg>
+      <input type="range" id="brightness" min="55" max="115" step="1" value="100" aria-label="Brilho da página">
+      <svg class="brightness-icon" aria-hidden="true"><use href="#i-sun"></use></svg>
     </div>
 
-    <div class="setting-row">
-      <span class="setting-label" id="font-family-label">Fonte</span>
-      <div class="segmented" id="font-control" role="group" aria-labelledby="font-family-label">
-        <button type="button" data-font="serif"><span class="seg-preview seg-serif">Aa</span>Serifa</button>
-        <button type="button" data-font="sans"><span class="seg-preview seg-sans">Aa</span>Sem serifa</button>
-      </div>
+    <div class="theme-grid" id="theme-control" role="group" aria-label="Tema de leitura">
+      <button type="button" class="theme-card theme-card-original" data-theme="original"><span class="theme-aa">Aa</span><span class="theme-name">Original</span></button>
+      <button type="button" class="theme-card theme-card-silencioso" data-theme="silencioso"><span class="theme-aa">Aa</span><span class="theme-name">Silencioso</span></button>
+      <button type="button" class="theme-card theme-card-papel" data-theme="papel"><span class="theme-aa">Aa</span><span class="theme-name">Papel</span></button>
+      <button type="button" class="theme-card theme-card-negrito" data-theme="negrito"><span class="theme-aa">Aa</span><span class="theme-name">Negrito</span></button>
+      <button type="button" class="theme-card theme-card-relaxante" data-theme="relaxante"><span class="theme-aa">Aa</span><span class="theme-name">Relaxante</span></button>
+      <button type="button" class="theme-card theme-card-foco" data-theme="foco"><span class="theme-aa">Aa</span><span class="theme-name">Foco</span></button>
     </div>
 
-    <div class="setting-row">
-      <span class="setting-label" id="theme-label">Tema</span>
-      <div class="theme-swatches" id="theme-control" role="group" aria-labelledby="theme-label">
-        <button type="button" class="swatch swatch-light" data-theme="light"><span class="swatch-aa">Aa</span><span class="swatch-name">Claro</span></button>
-        <button type="button" class="swatch swatch-sepia" data-theme="sepia"><span class="swatch-aa">Aa</span><span class="swatch-name">Sépia</span></button>
-        <button type="button" class="swatch swatch-dark" data-theme="dark"><span class="swatch-aa">Aa</span><span class="swatch-name">Escuro</span></button>
-      </div>
-    </div>
+    <button type="button" class="personalize-btn" id="personalize-btn" aria-expanded="false">Personalizar</button>
 
-    <button type="button" class="btn btn-ghost btn-block" id="settings-reset">Restaurar padrão</button>
+    <div id="personalize-panel" hidden>
+      <div class="setting-row">
+        <span class="setting-label" id="leading-label">Entrelinha</span>
+        <div class="segmented" id="leading-control" role="group" aria-labelledby="leading-label">
+          <button type="button" data-leading="1.45">Compacta</button>
+          <button type="button" data-leading="1.65">Padrão</button>
+          <button type="button" data-leading="1.9">Ampla</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label" id="font-family-label">Fonte</span>
+        <div class="segmented" id="font-control" role="group" aria-labelledby="font-family-label">
+          <button type="button" data-font="serif"><span class="seg-preview seg-serif">Aa</span>Serifa</button>
+          <button type="button" data-font="sans"><span class="seg-preview seg-sans">Aa</span>Sem serifa</button>
+        </div>
+      </div>
+      <button type="button" class="btn btn-ghost btn-block" id="settings-reset">Restaurar padrão</button>
+    </div>
+  </section>
+
+  <!-- ===================== BUSCAR NO LIVRO ===================== -->
+  <div class="scrim" id="search-scrim" hidden></div>
+  <section class="search-sheet" id="search-sheet" role="dialog" aria-modal="true" aria-labelledby="search-title" hidden>
+    <h2 id="search-title" class="search-title">Buscar no Livro</h2>
+    <div class="search-results" id="search-results" aria-live="polite">
+      <p class="toc-empty">Digite uma palavra ou trecho para encontrar no livro.</p>
+    </div>
+    <form class="search-bar" id="search-form" role="search">
+      <svg class="search-bar-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+      <input type="search" id="search-input" placeholder="Neste livro" aria-label="Buscar neste livro" autocomplete="off">
+      <button type="button" class="icon-btn sheet-close" id="search-close" aria-label="Fechar busca">
+        <svg aria-hidden="true"><use href="#i-x"></use></svg>
+      </button>
+    </form>
   </section>
 
   <!-- ===================== PROCESSANDO ===================== -->
@@ -348,7 +381,7 @@
       </div>
       <p class="processing-title">Preparando seu livro…</p>
       <ul class="processing-steps" id="processing-steps">
-        <li data-step="0"><i></i><span>Lendo o PDF</span></li>
+        <li data-step="0"><i></i><span>Lendo o arquivo</span></li>
         <li data-step="1"><i></i><span>Removendo cabeçalhos e rodapés</span></li>
         <li data-step="2"><i></i><span>Montando parágrafos e capítulos</span></li>
         <li data-step="3"><i></i><span>Quase lá…</span></li>
@@ -359,7 +392,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <noscript>
-    <div class="noscript">O Reflow precisa de JavaScript para converter e exibir os PDFs.</div>
+    <div class="noscript">O Reflow precisa de JavaScript para abrir e exibir os livros.</div>
   </noscript>
 
   <script src="app.js" type="module"></script>

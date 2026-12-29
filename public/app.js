@@ -59,13 +59,15 @@ const DEFAULT_SETTINGS = Object.freeze({
   fontSize: 20,
   leading: 1.65,
   font: 'serif',
-  theme: 'light',
+  theme: 'original',
+  brightness: 100,
 });
 
 const FONT_MIN = 15;
 const FONT_MAX = 30;
 const LEADING_OPTIONS = [1.45, 1.65, 1.9];
-const THEMES = ['light', 'sepia', 'dark'];
+const THEMES = ['original', 'silencioso', 'papel', 'negrito', 'relaxante', 'foco'];
+const LEGACY_THEMES = { light: 'papel', sepia: 'relaxante', dark: 'original' };
 const MAX_UPLOAD_MB = 80;
 // Respiro entre colunas-página: cai fora da área visível e impede que um
 // resquício de pixel da página seguinte apareça na borda direita.
@@ -165,6 +167,8 @@ const els = {
   progressFill: $('#progress-fill'),
   backBtn: $('#back-btn'),
   tocBtn: $('#toc-btn'),
+  searchBtn: $('#search-btn'),
+  bookmarkBtn: $('#bookmark-btn'),
   settingsBtn: $('#settings-btn'),
   epubBtn: $('#epub-btn'),
   themeToggles: $$('[data-theme-toggle]'),
@@ -177,6 +181,17 @@ const els = {
   tocScrim: $('#toc-scrim'),
   tocList: $('#toc-list'),
   tocClose: $('#toc-close'),
+  tocTitle: $('#toc-title'),
+  tocPage: $('#toc-page'),
+  bookmarkList: $('#bookmark-list'),
+  highlightList: $('#highlight-list'),
+
+  searchSheet: $('#search-sheet'),
+  searchScrim: $('#search-scrim'),
+  searchForm: $('#search-form'),
+  searchInput: $('#search-input'),
+  searchResults: $('#search-results'),
+  searchClose: $('#search-close'),
 
   settingsSheet: $('#settings-sheet'),
   settingsScrim: $('#settings-scrim'),
@@ -204,7 +219,10 @@ function normalizeSettings(raw) {
   s.fontSize = Number.isFinite(size) ? clamp(Math.round(size), FONT_MIN, FONT_MAX) : DEFAULT_SETTINGS.fontSize;
   s.leading = LEADING_OPTIONS.includes(Number(s.leading)) ? Number(s.leading) : DEFAULT_SETTINGS.leading;
   s.font = s.font === 'sans' ? 'sans' : 'serif';
+  s.theme = LEGACY_THEMES[s.theme] || s.theme;
   s.theme = THEMES.includes(s.theme) ? s.theme : DEFAULT_SETTINGS.theme;
+  const brightness = Number(s.brightness);
+  s.brightness = Number.isFinite(brightness) ? clamp(Math.round(brightness), 55, 115) : DEFAULT_SETTINGS.brightness;
   return s;
 }
 
@@ -218,6 +236,10 @@ function applySettings() {
   els.root.style.setProperty('--reader-size', `${s.fontSize}px`);
   els.root.style.setProperty('--reader-leading', String(s.leading));
   els.root.style.setProperty('--reader-font', s.font === 'sans' ? 'var(--ui)' : 'var(--serif)');
+  els.root.style.setProperty('--reader-brightness', String(s.brightness / 100));
+  els.root.style.setProperty('--reader-weight', s.theme === 'negrito' ? '650' : '400');
+  const brightnessInput = $('#brightness');
+  if (brightnessInput && Number(brightnessInput.value) !== s.brightness) brightnessInput.value = String(s.brightness);
 
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
@@ -232,11 +254,12 @@ function applySettings() {
   );
   $$('button', els.fontControl).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.font === s.font)));
   $$('button', els.themeControl).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.theme === s.theme)));
-  const nextTheme = s.theme === 'dark' ? 'claro' : 'escuro';
+  const isDark = s.theme !== 'papel' && s.theme !== 'relaxante';
+  const nextTheme = isDark ? 'claro' : 'escuro';
   for (const btn of els.themeToggles) {
     btn.setAttribute('aria-label', `Mudar para o tema ${nextTheme}`);
-    btn.setAttribute('aria-pressed', String(s.theme === 'dark'));
-    btn.title = s.theme === 'dark' ? 'Mudar para o tema claro' : 'Mudar para o tema escuro';
+    btn.setAttribute('aria-pressed', String(isDark));
+    btn.title = isDark ? 'Mudar para o tema claro' : 'Mudar para o tema escuro';
   }
 
   saveJSON(KEYS.settings, s);
@@ -809,7 +832,7 @@ function buildToc(doc) {
     const empty = document.createElement('p');
     empty.className = 'toc-empty';
     empty.textContent =
-      'Este documento não tem títulos detectáveis. As páginas seguem em sequência — use os botões, as setas ou deslize para virar.';
+      'Este livro não tem capítulos detectáveis. As páginas seguem em sequência — use os botões, as setas ou deslize para virar.';
     els.tocList.append(empty);
     return;
   }
@@ -832,9 +855,14 @@ function buildToc(doc) {
     }
 
     const label = document.createElement('span');
+    label.className = 'toc-label';
     label.textContent = entry.text;
 
-    btn.append(num, label);
+    const page = document.createElement('span');
+    page.className = 'toc-page-num';
+    page.dataset.tocPageFor = entry.id;
+
+    btn.append(num, label, page);
     btn.addEventListener('click', () => {
       closeToc();
       goToHeading(entry.id);
@@ -1609,8 +1637,24 @@ function updateChapterUi() {
     else break;
   }
 
-  const title = current ? current.text : doc.title || 'Documento';
+  const next = state.headingPages.find((h) => h.page > state.page);
+  const chapterEnd = next ? next.page : state.pageCount;
+  const remaining = Math.max(0, chapterEnd - state.page - 1);
+  const title = current
+    ? remaining > 0
+      ? `${remaining} ${remaining === 1 ? 'página restante' : 'páginas restantes'} no capítulo`
+      : current.text
+    : doc.title || 'Documento';
   if (els.readerBarTitle.textContent !== title) els.readerBarTitle.textContent = title;
+
+  // Números de página na folha de capítulos (quando a paginação já mediu).
+  for (const el of $$('[data-toc-page-for]', els.tocList)) {
+    const heading = state.headingPages.find((h) => h.id === el.dataset.tocPageFor);
+    el.textContent = heading ? String(heading.page + 1) : '';
+  }
+  if (els.tocTitle) els.tocTitle.textContent = doc.title || 'Capítulos';
+  if (els.tocPage) els.tocPage.textContent = `Página ${state.page + 1} de ${state.pageCount}`;
+  syncBookmarkButton();
 
   const activeId = current ? current.id : null;
   if (activeId !== state.activeTocId) {
@@ -1662,6 +1706,7 @@ function openReader(book, progressEntry) {
 
   closeToc();
   closeSettings();
+  closeSearch(true);
   buildReader(book);
   showView('reader');
   jumpTo(0);
@@ -1679,6 +1724,7 @@ function goHome() {
   flushProgress();
   closeToc();
   closeSettings();
+  closeSearch(true);
   state.book = null;
   cancelPagination();
   state.chunks = [];
@@ -1703,7 +1749,8 @@ function goHome() {
 
 function onKeyDown(event) {
   if (event.key === 'Escape') {
-    if (!els.settingsSheet.hidden) closeSettings();
+    if (els.searchSheet && !els.searchSheet.hidden) closeSearch();
+    else if (!els.settingsSheet.hidden) closeSettings();
     else if (!els.tocDrawer.hidden) closeToc();
     return;
   }
@@ -1753,7 +1800,7 @@ function onKeyDown(event) {
 // Painéis: sumário e aparência
 // ---------------------------------------------------------------------------
 function anyPanelOpen() {
-  return !els.tocDrawer.hidden || !els.settingsSheet.hidden;
+  return !els.tocDrawer.hidden || !els.settingsSheet.hidden || (els.searchSheet && !els.searchSheet.hidden);
 }
 
 function syncScrollLock() {
@@ -1765,6 +1812,9 @@ function openToc() {
   state.lastFocused = document.activeElement;
   els.settingsSheet.hidden = true;
   els.settingsScrim.hidden = true;
+  closeSearch(true);
+  updateChapterUi();
+  renderBookmarks();
   els.tocScrim.hidden = false;
   els.tocDrawer.hidden = false;
   syncScrollLock();
@@ -1786,6 +1836,7 @@ function openSettings() {
   state.lastFocused = document.activeElement;
   els.tocDrawer.hidden = true;
   els.tocScrim.hidden = true;
+  closeSearch(true);
   els.settingsScrim.hidden = false;
   els.settingsSheet.hidden = false;
   syncScrollLock();
@@ -1798,6 +1849,184 @@ function closeSettings() {
   els.settingsScrim.hidden = true;
   syncScrollLock();
   restoreFocus();
+}
+
+// ---------------------------------------------------------------------------
+// Buscar no livro + marcadores
+// ---------------------------------------------------------------------------
+const BOOKMARKS_KEY = 'reflow.bookmarks.v1';
+
+function loadBookmarks() {
+  const raw = loadJSON(BOOKMARKS_KEY, {});
+  return raw && typeof raw === 'object' ? raw : {};
+}
+
+function bookBookmarks() {
+  if (!state.book) return [];
+  const list = loadBookmarks()[state.book.id];
+  return Array.isArray(list) ? list : [];
+}
+
+function saveBookBookmarks(list) {
+  if (!state.book) return;
+  const all = loadBookmarks();
+  if (list.length) all[state.book.id] = list;
+  else delete all[state.book.id];
+  saveJSON(BOOKMARKS_KEY, all);
+}
+
+function syncBookmarkButton() {
+  if (!els.bookmarkBtn) return;
+  const marked = bookBookmarks().some((b) => b.page === state.page);
+  els.bookmarkBtn.setAttribute('aria-pressed', String(marked));
+  els.bookmarkBtn.classList.toggle('is-marked', marked);
+  els.bookmarkBtn.setAttribute('aria-label', marked ? 'Remover marcador desta página' : 'Marcar esta página');
+}
+
+function toggleBookmark() {
+  if (!state.book) return;
+  const list = bookBookmarks();
+  const at = list.findIndex((b) => b.page === state.page);
+  if (at !== -1) {
+    list.splice(at, 1);
+    showToast('Marcador removido.', 2200);
+  } else {
+    const chapter = [...state.headingPages].reverse().find((h) => h.page <= state.page);
+    list.push({
+      page: state.page,
+      ratio: readingRatio(),
+      chapter: chapter ? chapter.text : state.book.doc.title || '',
+      createdAt: Date.now(),
+    });
+    list.sort((a, b) => a.page - b.page);
+    showToast(`Página ${state.page + 1} marcada.`, 2200);
+  }
+  saveBookBookmarks(list);
+  syncBookmarkButton();
+  renderBookmarks();
+}
+
+function renderBookmarks() {
+  if (!els.bookmarkList) return;
+  els.bookmarkList.replaceChildren();
+  const list = bookBookmarks();
+  if (!list.length) {
+    const empty = document.createElement('p');
+    empty.className = 'toc-empty';
+    empty.textContent = 'Nenhum marcador ainda. Toque no marcador na barra do leitor para guardar a página atual.';
+    els.bookmarkList.append(empty);
+    return;
+  }
+  for (const mark of list) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toc-item';
+    const label = document.createElement('span');
+    label.className = 'toc-label';
+    label.textContent = mark.chapter || 'Marcador';
+    const page = document.createElement('span');
+    page.className = 'toc-page-num';
+    page.textContent = String(mark.page + 1);
+    btn.append(label, page);
+    btn.addEventListener('click', () => {
+      closeToc();
+      goToPage(mark.page);
+    });
+    els.bookmarkList.append(btn);
+  }
+}
+
+function normalizeForSearch(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function pageForBlock(blockIndex) {
+  const chunk = state.chunks.find((c) => blockIndex >= c.start && blockIndex < c.end);
+  if (!chunk || !chunk.measured) {
+    const blocks = state.book?.doc?.blocks || [];
+    const before = blocks.slice(0, blockIndex).reduce((n, b) => n + String(b.text || '').length, 0);
+    const ratio = state.totalChars ? before / state.totalChars : 0;
+    return clamp(Math.round(ratio * (state.pageCount - 1)), 0, Math.max(0, state.pageCount - 1));
+  }
+  const blocks = state.book.doc.blocks;
+  const inChunk = blocks.slice(chunk.start, blockIndex).reduce((n, b) => n + String(b.text || '').length, 0);
+  const ratio = chunk.chars ? inChunk / chunk.chars : 0;
+  return clamp(chunk.startPage + Math.round(ratio * Math.max(0, chunk.pageCount - 1)), 0, Math.max(0, state.pageCount - 1));
+}
+
+function runBookSearch(query) {
+  const q = normalizeForSearch(query.trim());
+  els.searchResults.replaceChildren();
+  if (q.length < 2) {
+    const hint = document.createElement('p');
+    hint.className = 'toc-empty';
+    hint.textContent = 'Digite pelo menos duas letras para buscar.';
+    els.searchResults.append(hint);
+    return;
+  }
+  const blocks = state.book?.doc?.blocks || [];
+  const hits = [];
+  let chapter = state.book?.doc?.title || '';
+  blocks.forEach((block, index) => {
+    if (block.type === 'h1' || block.type === 'h2') chapter = block.text;
+    const at = normalizeForSearch(block.text).indexOf(q);
+    if (at !== -1 && hits.length < 60) hits.push({ block, index, at, chapter });
+  });
+  if (!hits.length) {
+    const empty = document.createElement('p');
+    empty.className = 'toc-empty';
+    empty.textContent = `Nada encontrado para "${query.trim()}".`;
+    els.searchResults.append(empty);
+    return;
+  }
+  const count = document.createElement('p');
+  count.className = 'search-count';
+  count.textContent = `${hits.length}${hits.length === 60 ? '+' : ''} ${hits.length === 1 ? 'resultado' : 'resultados'}`;
+  els.searchResults.append(count);
+  for (const hit of hits) {
+    const page = pageForBlock(hit.index);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'search-hit';
+    const head = document.createElement('span');
+    head.className = 'search-hit-head';
+    head.textContent = `${hit.chapter} · página ${page + 1}`;
+    const snippet = document.createElement('span');
+    snippet.className = 'search-hit-text';
+    const from = Math.max(0, hit.at - 60);
+    snippet.textContent = `${from > 0 ? '…' : ''}${hit.block.text.slice(from, hit.at + q.length + 90)}…`;
+    btn.append(head, snippet);
+    btn.addEventListener('click', () => {
+      closeSearch();
+      goToPage(page);
+    });
+    els.searchResults.append(btn);
+  }
+}
+
+function openSearch() {
+  if (!state.book) return;
+  state.lastFocused = document.activeElement;
+  els.tocDrawer.hidden = true;
+  els.tocScrim.hidden = true;
+  els.settingsSheet.hidden = true;
+  els.settingsScrim.hidden = true;
+  els.searchScrim.hidden = false;
+  els.searchSheet.hidden = false;
+  syncScrollLock();
+  els.searchInput.focus({ preventScroll: true });
+  els.searchInput.select();
+}
+
+function closeSearch(silent = false) {
+  if (!els.searchSheet || els.searchSheet.hidden) return;
+  els.searchSheet.hidden = true;
+  els.searchScrim.hidden = true;
+  syncScrollLock();
+  if (!silent) restoreFocus();
 }
 
 function restoreFocus() {
@@ -1819,10 +2048,24 @@ function showUploadError(message) {
   }
 }
 
+function fileKind(file) {
+  if (!file) return '';
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) return 'pdf';
+  if (file.type === 'application/epub+zip' || /\.epub$/i.test(file.name || '')) return 'epub';
+  return '';
+}
+
 function validateFile(file) {
   if (!file) return 'Nenhum arquivo escolhido.';
-  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
-  if (!isPdf) return 'Escolha um arquivo PDF (a extensão precisa ser .pdf).';
+  if (!fileKind(file)) return 'Escolha um arquivo PDF ou EPUB (a extensão precisa ser .pdf ou .epub).';
+  if (file.size === 0) return 'O arquivo está vazio.';
+  if (file.size > MAX_UPLOAD_MB * 1024 * 1024) return `O arquivo passa de ${MAX_UPLOAD_MB} MB.`;
+  return '';
+}
+
+function validatePdfFile(file) {
+  if (!file) return 'Nenhum arquivo escolhido.';
+  if (fileKind(file) !== 'pdf') return 'Para gerar a capa, escolha o PDF original do livro.';
   if (file.size === 0) return 'O arquivo está vazio.';
   if (file.size > MAX_UPLOAD_MB * 1024 * 1024) return `O arquivo passa de ${MAX_UPLOAD_MB} MB.`;
   return '';
@@ -1932,6 +2175,10 @@ async function convertFile(file) {
   startProcessing();
 
   try {
+    if (fileKind(file) === 'epub') {
+      await convertEpubFile(file);
+      return;
+    }
     // A extração acontece aqui, no navegador: o PDF não é enviado a servidor nenhum.
     let extractDocument;
     try {
@@ -1998,6 +2245,51 @@ async function convertFile(file) {
   }
 }
 
+/**
+ * EPUB já nasce livro: nada de conversão. Lê capítulos, texto, capa e
+ * metadados do próprio arquivo e guarda na mesma estante, no mesmo leitor.
+ */
+async function convertEpubFile(file) {
+  let parseEpub;
+  try {
+    ({ parseEpub } = await import('./epub-read.js?v=1'));
+  } catch (err) {
+    console.error('[epub] falha ao carregar o leitor de EPUB:', err);
+    throw new Error('Não foi possível carregar o leitor de EPUB. Recarregue a página e tente de novo.');
+  }
+  setProcessingStep(1);
+  const buffer = await file.arrayBuffer();
+  let parsed;
+  try {
+    parsed = await parseEpub(buffer, { filename: file.name || '' });
+  } catch (err) {
+    console.error('[epub] falha ao abrir:', err);
+    throw new Error(err?.message || 'Não foi possível abrir este EPUB. Ele pode estar corrompido ou protegido (DRM).');
+  }
+  const { doc, cover } = parsed;
+  if (!doc?.stats || doc.stats.chars < 200) {
+    throw new Error('Quase não há texto neste EPUB. Ele pode estar protegido (DRM) ou ser só de imagens.');
+  }
+  doc.id = newBookId();
+  doc.createdAt = new Date().toISOString();
+  doc.filename = file.name || '';
+  setProcessingStep(3);
+  await finishProcessing();
+
+  const now = Date.now();
+  const book = { id: doc.id, addedAt: now, updatedAt: now, cover: cover || null, doc };
+  try {
+    await db.putBook(book);
+  } catch (err) {
+    console.error('[estante] falha ao salvar:', err);
+    showToast('O livro abriu, mas não foi possível guardá-lo na estante (armazenamento do navegador indisponível).', 5000);
+  }
+  state.shelf = [book, ...state.shelf.filter((b) => b.id !== book.id)];
+  state.progress[book.id] = { id: book.id, ratio: 0, page: 1, totalPages: 1, updatedAt: now };
+  renderShelf();
+  openReader(book, state.progress[book.id]);
+}
+
 async function setBookCover(id, cover) {
   const stored = await db.getBook(id);
   if (!stored) return false;
@@ -2038,7 +2330,7 @@ async function onCoverFileChosen() {
   els.coverInput.value = '';
   if (!target || !file) return;
 
-  const problem = validateFile(file);
+  const problem = validatePdfFile(file);
   if (problem) {
     showToast(problem, 4200);
     return;
@@ -2326,6 +2618,32 @@ function bindReaderEvents() {
   els.tocClose.addEventListener('click', closeToc);
   els.tocScrim.addEventListener('click', closeToc);
 
+  els.searchBtn?.addEventListener('click', () => (els.searchSheet.hidden ? openSearch() : closeSearch()));
+  els.searchClose?.addEventListener('click', () => closeSearch());
+  els.searchScrim?.addEventListener('click', () => closeSearch());
+  els.searchForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    runBookSearch(els.searchInput.value);
+  });
+  let searchTimer = null;
+  els.searchInput?.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => runBookSearch(els.searchInput.value), 220);
+  });
+  els.bookmarkBtn?.addEventListener('click', toggleBookmark);
+  for (const tab of $$('[data-toc-tab]')) {
+    tab.addEventListener('click', () => {
+      for (const t of $$('[data-toc-tab]')) {
+        t.classList.toggle('is-active', t === tab);
+        t.setAttribute('aria-selected', String(t === tab));
+      }
+      els.tocList.hidden = tab.dataset.tocTab !== 'chapters';
+      if (els.bookmarkList) els.bookmarkList.hidden = tab.dataset.tocTab !== 'bookmarks';
+      if (els.highlightList) els.highlightList.hidden = tab.dataset.tocTab !== 'highlights';
+      if (tab.dataset.tocTab === 'bookmarks') renderBookmarks();
+    });
+  }
+
   els.settingsBtn.addEventListener('click', () => (els.settingsSheet.hidden ? openSettings() : closeSettings()));
   els.settingsClose.addEventListener('click', closeSettings);
   els.settingsScrim.addEventListener('click', closeSettings);
@@ -2502,6 +2820,19 @@ function bindSettingsEvents() {
     });
   }
 
+  $('#brightness')?.addEventListener('input', (event) => {
+    const value = clamp(Math.round(Number(event.target.value) || 100), 55, 115);
+    state.settings.brightness = value;
+    els.root.style.setProperty('--reader-brightness', String(value / 100));
+    saveJSON(KEYS.settings, state.settings);
+  });
+  $('#personalize-btn')?.addEventListener('click', (event) => {
+    const panel = $('#personalize-panel');
+    if (!panel) return;
+    panel.hidden = !panel.hidden;
+    event.currentTarget.setAttribute('aria-expanded', String(!panel.hidden));
+  });
+
   els.settingsReset.addEventListener('click', () => {
     changeSettings((s) => {
       Object.assign(s, DEFAULT_SETTINGS);
@@ -2511,7 +2842,7 @@ function bindSettingsEvents() {
   for (const btn of els.themeToggles) {
     btn.addEventListener('click', () => {
       changeSettings((s) => {
-        s.theme = s.theme === 'dark' ? 'light' : 'dark';
+        s.theme = s.theme === 'papel' || s.theme === 'relaxante' ? 'original' : 'papel';
       });
     });
   }
@@ -2562,6 +2893,7 @@ async function searchGutenberg(query, lang, page = 1) {
       formats['text/plain; charset=us-ascii'] ||
       formats['text/plain'] ||
       null;
+    const epubUrl = formats['application/epub+zip'] || null;
     return {
       source: 'Gutenberg',
       id: `gutenberg-${book.id}`,
@@ -2569,10 +2901,11 @@ async function searchGutenberg(query, lang, page = 1) {
       author: (book.authors || []).map((a) => a.name).join(', '),
       coverUrl: formats['image/jpeg'] || null,
       textUrl,
+      epubUrl,
       pdfUrl: null,
       downloads: book.download_count || 0,
     };
-  }).filter((b) => b.textUrl);
+  }).filter((b) => b.textUrl || b.epubUrl);
 }
 
 async function searchArchive(query, lang, page = 1) {
@@ -2606,6 +2939,7 @@ async function searchArchive(query, lang, page = 1) {
     author: Array.isArray(doc.creator) ? doc.creator.join(', ') : doc.creator || '',
     coverUrl: `https://archive.org/services/img/${doc.identifier}`,
     textUrl: null,
+    epubUrl: null,
     pdfUrl: null,
     downloads: doc.downloads || 0,
   }));
@@ -2619,9 +2953,11 @@ async function archiveFileUrls(identifier) {
   const text = files.find((f) => /_text\.txt$/i.test(f.name)) ||
     files.find((f) => /\.txt$/i.test(f.name) && !/meta|files/i.test(f.name));
   const pdf = files.find((f) => /\.pdf$/i.test(f.name));
+  const epub = files.find((f) => /\.epub$/i.test(f.name));
   const base = `https://archive.org/download/${identifier}/`;
   return {
     textUrl: text ? base + encodeURIComponent(text.name) : null,
+    epubUrl: epub ? base + encodeURIComponent(epub.name) : null,
     pdfUrl: pdf ? base + encodeURIComponent(pdf.name) : null,
   };
 }
@@ -2647,9 +2983,24 @@ function textToBlocks(raw) {
 async function downloadStoreBook(item, button) {
   if (button) { button.disabled = true; button.textContent = 'Baixando...'; }
   try {
-    let { textUrl, pdfUrl } = item;
-    if (item.source === 'Archive' && !textUrl && !pdfUrl) {
-      ({ textUrl, pdfUrl } = await archiveFileUrls(item.identifier));
+    let { textUrl, pdfUrl, epubUrl } = item;
+    if (item.source === 'Archive' && !textUrl && !pdfUrl && !epubUrl) {
+      ({ textUrl, pdfUrl, epubUrl } = await archiveFileUrls(item.identifier));
+    }
+    // EPUB da loja abre direto no leitor, sem conversão. Se o download
+    // falhar (CORS, arquivo quebrado), cai para texto/PDF do mesmo item.
+    if (epubUrl) {
+      try {
+        const res = await fetch(epubUrl);
+        if (!res.ok) throw new Error('Download do EPUB falhou.');
+        const blob = await res.blob();
+        await convertFile(new File([blob], `${slugify(item.title)}.epub`, { type: 'application/epub+zip' }));
+        if (button) button.textContent = 'Na estante';
+        return;
+      } catch (err) {
+        if (!textUrl && !pdfUrl) throw err;
+        console.warn('[loja] EPUB falhou, tentando texto/PDF:', err);
+      }
     }
     if (!textUrl && pdfUrl) {
       const res = await fetch(pdfUrl);
@@ -2658,7 +3009,7 @@ async function downloadStoreBook(item, button) {
       await convertFile(new File([blob], `${slugify(item.title)}.pdf`, { type: 'application/pdf' }));
       return;
     }
-    if (!textUrl) throw new Error('Este item não tem texto nem PDF baixável.');
+    if (!textUrl) throw new Error('Este item não tem EPUB, texto nem PDF baixável.');
     const res = await fetch(textUrl);
     if (!res.ok) throw new Error('Download do texto falhou.');
     const blocks = textToBlocks(await res.text());
