@@ -689,10 +689,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
   margin-top: auto;
 }
 
-/* Leve inclinação alternada, como livro encostado no vizinho */
-.book-card:nth-child(3n + 2) .book-cover-btn { transform: rotate(0.7deg); }
-.book-card:nth-child(4n + 3) .book-cover-btn { transform: rotate(-0.6deg); }
-
 .book-cover-btn {
   position: relative;
   display: block;
@@ -753,7 +749,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
 
 .book-cover-btn:hover .book-cover,
 .book-cover-btn:focus-visible .book-cover {
-  transform: translateY(-3px) rotateY(-9deg);
+  transform: translateY(-3px);
   box-shadow:
     0 2px 4px rgba(30, 18, 4, 0.22),
     0 24px 28px -14px rgba(45, 28, 8, 0.6),
