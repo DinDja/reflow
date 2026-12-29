@@ -3230,7 +3230,7 @@ html[data-theme="relaxante"] {
   position: fixed;
   left: 50%;
   right: auto;
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(12px + var(--sab, 0px));
   z-index: 45;
   display: flex;
   gap: 4px;
@@ -3299,7 +3299,7 @@ html[data-theme="relaxante"] {
 }
 
 .toast {
-  bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(100px + var(--sab, 0px));
 }
 
 /* ---------- Início ---------- */
@@ -3670,4 +3670,70 @@ html[data-theme="relaxante"] {
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* ==========================================================================
+   Safe-area iOS + Configurações responsiva (prints do Bruno, 29/12/2026)
+   Topo respira abaixo da status bar; controles sem recuo duplo; a pílula
+   inferior nunca cobre o fim do conteúdo. Fallback 0 fora do iOS.
+   ========================================================================== */
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+}
+
+html, body { overflow-x: clip; }
+
+/* Telas da estante (Início/Biblioteca/Loja/Buscar/Configurações) */
+.site-header {
+  padding-top: calc(1.15rem + var(--sat));
+  padding-left: max(clamp(1.1rem, 4vw, 2.5rem), var(--sal));
+  padding-right: max(clamp(1.1rem, 4vw, 2.5rem), var(--sar));
+}
+.library {
+  padding-left: max(clamp(1.1rem, 4vw, 2.5rem), var(--sal));
+  padding-right: max(clamp(1.1rem, 4vw, 2.5rem), var(--sar));
+  /* pílula (~68px) + respiro + home indicator, em todas as abas */
+  padding-bottom: calc(132px + var(--sab));
+}
+
+/* Leitor: barra abaixo da status bar, com respiro extra */
+.reader-bar { padding-top: calc(0.35rem + var(--sat)); }
+.reader-bar-inner {
+  padding-left: max(0.4rem, var(--sal));
+  padding-right: max(0.4rem, var(--sar));
+}
+.reader-pager { padding-bottom: calc(0.65rem + var(--sab)); }
+
+/* Sheets: nunca encostam na status bar */
+.toc-drawer, .settings-sheet, .search-sheet {
+  max-height: calc(100dvh - var(--sat) - 14px);
+  padding-bottom: calc(1.4rem + var(--sab));
+}
+.toc-drawer { height: min(calc(100dvh - var(--sat) - 14px), 56rem); }
+
+/* Configurações: sem recuo duplo, controles na largura do card */
+.config, .config-card { min-width: 0; max-width: 100%; }
+.config-card .setting-row { padding: 1rem 0 0; }
+.config-card .setting-row:first-of-type { padding-top: 0.25rem; }
+.config-card .segmented { width: 100%; }
+.config-card .segmented button {
+  min-width: 0;
+  padding-inline: 0.25rem;
+  font-size: clamp(0.78rem, 3.6vw, 0.88rem);
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.config-card .setting-row-inline { flex-wrap: wrap; }
+.config-card .stepper { flex: none; margin-left: auto; }
+.btn-block { width: 100%; }
+.config-card .btn-block { margin-top: 1.1rem; }
+.config-card .config-info { overflow-wrap: break-word; }
+
+@media (max-width: 520px) {
+  .site-header { padding-top: calc(0.95rem + var(--sat)); }
+  .config-card { padding: 1rem; border-radius: 16px; }
+  .reader-bar-inner .icon-btn { min-width: 2.35rem; padding: 0 0.35rem; }
 }
