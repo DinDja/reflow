@@ -3734,6 +3734,14 @@ function bindGoals() {
   renderGoalRing();
 }
 
+function hideAppSplash() {
+  if (window.__reflowSplashTimer) clearTimeout(window.__reflowSplashTimer);
+  const splash = document.getElementById('app-splash');
+  if (!splash) return;
+  splash.classList.add('is-hidden');
+  setTimeout(() => splash.remove(), 500);
+}
+
 async function init() {
   state.settings = loadSettings();
   applySettings();
@@ -3749,6 +3757,7 @@ async function init() {
   await refreshShelf();
   checkForUpdate({ initial: true });
   window.__reflowDebug = { state, els };
+  hideAppSplash();
 }
 
 init();

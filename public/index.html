@@ -25,9 +25,41 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Reflow">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/splash-640x1136.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/splash-750x1334.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/splash-828x1792.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-1125x2436.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-1170x2532.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-1179x2556.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-1206x2622.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-1242x2208.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-1242x2688.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-1290x2796.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-1320x2868.png">
+  <style>
+    #app-splash{position:fixed;inset:0;z-index:9999;background:#000;color:#f2f2f7;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font-family:Georgia,'Times New Roman',serif;transition:opacity .45s ease}
+    #app-splash.is-hidden{opacity:0;pointer-events:none}
+    #app-splash img{width:112px;height:112px;border-radius:25px}
+    #app-splash .splash-name{font-size:34px;font-weight:700;letter-spacing:.01em}
+    #app-splash .splash-spinner{width:26px;height:26px;border-radius:50%;border:3px solid rgba(242,242,247,.22);border-top-color:#f2f2f7;animation:splash-spin .8s linear infinite}
+    @keyframes splash-spin{to{transform:rotate(360deg)}}
+    @media (prefers-reduced-motion:reduce){#app-splash .splash-spinner{animation:none}}
+  </style>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body data-view="home">
+  <div id="app-splash" role="status" aria-label="Carregando o Reflow">
+    <img src="icons/icon-512.png" alt="" width="112" height="112">
+    <div class="splash-name">Reflow</div>
+    <div class="splash-spinner" aria-hidden="true"></div>
+  </div>
+  <script>
+    // Segurança: a splash nunca trava a tela se o app falhar ao iniciar.
+    window.__reflowSplashTimer = setTimeout(function () {
+      var s = document.getElementById('app-splash');
+      if (s) { s.classList.add('is-hidden'); setTimeout(function(){ s.remove(); }, 500); }
+    }, 6000);
+  </script>
 
   <!-- Sprite de ícones -->
   <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true" focusable="false">
