@@ -3777,3 +3777,75 @@ html, body { overflow-x: clip; }
 }
 .goal-book-slot img { width: 100%; height: 100%; object-fit: cover; }
 .goal-book-slot.is-done { border-style: solid; background: var(--surface-2); color: var(--ink); }
+
+/* ==========================================================================
+   Leitor imersivo (pedido do Bruno, 29/12/2026, prints do Apple Books)
+   Botões ocultos durante a leitura; toque no centro alterna. As barras
+   flutuam sobre a página (absolute) para a paginação não mudar ao
+   mostrar/esconder. Na leitura limpa ficam título discreto e página.
+   ========================================================================== */
+.reader-view { position: relative; }
+.reader-body { height: 100%; }
+.reader-bar {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  z-index: 30;
+}
+.reader-pager {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  z-index: 30;
+}
+.reader-bar, .reader-pager {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+.reader-view.controls-hidden .reader-bar {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+}
+.reader-view.controls-hidden .reader-pager {
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+}
+/* Respiro para título/página discretos não encostarem no texto */
+.reader-viewport {
+  padding-top: calc(clamp(2.6rem, 7vh, 3.6rem) + var(--sat));
+  padding-bottom: calc(clamp(2.2rem, 6vh, 3rem) + var(--sab));
+}
+.reader-quiet-title,
+.reader-quiet-page {
+  position: absolute;
+  left: 0; right: 0;
+  z-index: 20;
+  text-align: center;
+  color: var(--ink-soft);
+  font-family: var(--ui);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+.reader-quiet-title {
+  top: calc(0.9rem + var(--sat));
+  padding: 0 3.5rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reader-quiet-page {
+  bottom: calc(0.85rem + var(--sab));
+  font-size: 1rem;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.reader-view.controls-hidden .reader-quiet-title,
+.reader-view.controls-hidden .reader-quiet-page { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .reader-bar, .reader-pager,
+  .reader-quiet-title, .reader-quiet-page { transition: none; }
+}

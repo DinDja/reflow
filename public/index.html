@@ -348,7 +348,11 @@
   </div>
 
   <!-- ===================== LEITOR ===================== -->
-  <div id="reader-view" class="view reader-view" hidden>
+  <div id="reader-view" class="view reader-view controls-hidden" hidden>
+    <!-- Leitura limpa (modo imersivo): só título discreto e página.
+         Os botões aparecem com toque no centro da página. -->
+    <div class="reader-quiet-title" id="reader-quiet-title" aria-hidden="true"></div>
+    <div class="reader-quiet-page" id="reader-quiet-page" aria-hidden="true"></div>
     <header class="reader-bar" id="reader-bar">
       <div class="reader-bar-inner">
         <button type="button" class="icon-btn bar-back" id="back-btn" aria-label="Voltar à estante">

@@ -196,6 +196,9 @@ const els = {
 
   readerBar: $('#reader-bar'),
   readerBarTitle: $('#reader-bar-title'),
+  readerQuietTitle: $('#reader-quiet-title'),
+  readerQuietPage: $('#reader-quiet-page'),
+  readerPager: $('#reader-pager'),
   readerViewport: $('#reader-viewport'),
   readerStage: $('#reader-stage'),
   readerFlow: $('#reader-flow'),
@@ -1049,6 +1052,8 @@ function buildReader(book) {
   state.paginationMapBook = null;
   // Enquanto o primeiro quadro do leitor não é paginado, não mostra "Página 1 de 1".
   els.readerBarTitle.textContent = doc.title || 'Documento';
+  if (els.readerQuietTitle) els.readerQuietTitle.textContent = doc.title || 'Documento';
+  if (els.readerQuietPage) els.readerQuietPage.textContent = '';
   els.pageIndicator.textContent = 'Preparando…';
   els.pageHint.textContent = 'Abrindo o livro';
   els.prevBtn.disabled = true;
@@ -1827,6 +1832,7 @@ function goToPage(index) {
 }
 
 function updatePageUi() {
+  if (els.readerQuietPage) els.readerQuietPage.textContent = String(state.page + 1);
   const busy = state.paginationBusy;
   const mode = state.paginateMode;
 
@@ -1886,6 +1892,7 @@ function updateChapterUi() {
     el.textContent = heading ? String(heading.page + 1) : '';
   }
   if (els.tocTitle) els.tocTitle.textContent = doc.title || 'Capítulos';
+  if (els.readerQuietTitle) els.readerQuietTitle.textContent = doc.title || 'Documento';
   if (els.tocPage) els.tocPage.textContent = `Página ${state.page + 1} de ${state.pageCount}`;
   syncBookmarkButton();
 
@@ -1944,6 +1951,7 @@ function openReader(book, progressEntry) {
   closeBookMenu();
   closeEditBook();
   buildReader(book);
+  setReaderControls(false);
   showView('reader');
   startGoalTracking();
   jumpTo(0);
@@ -1956,6 +1964,7 @@ function openReader(book, progressEntry) {
 }
 
 function goHome() {
+  setReaderControls(false);
   stopGoalTracking();
   const lastId = state.book?.id || null;
   settleFlip();
@@ -1995,6 +2004,7 @@ function onKeyDown(event) {
     else if (els.searchSheet && !els.searchSheet.hidden) closeSearch();
     else if (!els.settingsSheet.hidden) closeSettings();
     else if (!els.tocDrawer.hidden) closeToc();
+    else if (document.body.dataset.view === 'reader' && readerControlsVisible()) setReaderControls(false);
     return;
   }
 
@@ -2925,7 +2935,53 @@ function bindBookMenuEdit() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Leitor imersivo: botões ocultos na leitura, toque no centro alterna.
+// Laterais viram página; arrastar vira página; nenhum dos dois alterna.
+// ---------------------------------------------------------------------------
+let readerControlsTimer = null;
+
+function readerControlsVisible() {
+  return !els.readerView.classList.contains('controls-hidden');
+}
+
+function scheduleReaderControlsHide() {
+  clearTimeout(readerControlsTimer);
+  readerControlsTimer = setTimeout(() => {
+    if (document.body.dataset.view !== 'reader' || !state.book) return;
+    if (anyPanelOpen()) { scheduleReaderControlsHide(); return; }
+    setReaderControls(false);
+  }, 4000);
+}
+
+function setReaderControls(visible) {
+  els.readerView.classList.toggle('controls-hidden', !visible);
+  for (const bar of [els.readerBar, els.readerPager]) {
+    if (!bar) continue;
+    bar.inert = !visible;
+    bar.setAttribute('aria-hidden', String(!visible));
+  }
+  if (!visible) {
+    clearTimeout(readerControlsTimer);
+    const active = document.activeElement;
+    if (active && (els.readerBar.contains(active) || els.readerPager?.contains(active))) {
+      els.readerViewport.focus({ preventScroll: true });
+    }
+  } else {
+    scheduleReaderControlsHide();
+  }
+}
+
+function toggleReaderControls() {
+  setReaderControls(!readerControlsVisible());
+}
+
 function bindReaderEvents() {
+  // Mexer nos controles renova o prazo do auto-hide.
+  for (const bar of [els.readerBar, els.readerPager]) {
+    bar?.addEventListener('pointerdown', () => { if (readerControlsVisible()) scheduleReaderControlsHide(); });
+    bar?.addEventListener('keydown', () => { if (readerControlsVisible()) scheduleReaderControlsHide(); });
+  }
   els.backBtn.addEventListener('click', goHome);
   els.tocBtn.addEventListener('click', () => (els.tocDrawer.hidden ? openToc() : closeToc()));
   els.tocClose.addEventListener('click', closeToc);
@@ -3057,8 +3113,23 @@ function bindReaderEvents() {
     if (!pointerStart || event.pointerId !== pointerStart.id) return;
     const elapsed = Math.max(1, performance.now() - pointerStart.time);
     const dx = event.clientX - pointerStart.x;
+    const dy = event.clientY - pointerStart.y;
+    const start = pointerStart;
     pointerStart = null;
-    if (!drag) return;
+    if (!drag) {
+      // Toque curto e parado: laterais viram página, centro alterna botões.
+      // Seleção de texto ou sheet aberta não disparam nada aqui.
+      if (elapsed > 500 || Math.hypot(dx, dy) > 10) return;
+      if (!state.book || anyPanelOpen() || state.paginationBusy) return;
+      const selection = window.getSelection && window.getSelection();
+      if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) return;
+      const rect = els.readerViewport.getBoundingClientRect();
+      const ratio = (start.x - rect.left) / Math.max(1, rect.width);
+      if (ratio < 0.25) goToPage(state.page - 1);
+      else if (ratio > 0.75) goToPage(state.page + 1);
+      else toggleReaderControls();
+      return;
+    }
     const velocity = Math.abs(dx) / elapsed; // px/ms
     endDragFlip(drag.reveal > 0.32 || velocity > 0.55);
   };
@@ -3748,6 +3819,7 @@ async function init() {
   bindUploadEvents();
   bindHomeEvents();
   bindReaderEvents();
+  setReaderControls(false);
   bindSettingsEvents();
   bindGoals();
   document.body.dataset.view = 'home';
