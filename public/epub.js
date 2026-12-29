@@ -3,10 +3,15 @@
 // O EPUB é um ZIP com:
 //   mimetype (sem compressão, primeiro)
 //   META-INF/container.xml
-//   OEBPS/content.opf, nav.xhtml, style.css, chapter-N.xhtml
+//   OEBPS/content.opf, nav.xhtml, toc.ncx, style.css, chapter-N.xhtml
 //
 // Nada aqui depende de Node: o download acontece no próprio navegador, a
 // partir do documento guardado no IndexedDB.
+//
+// O índice do EPUB é o mesmo do leitor interno (doc.toc): um arquivo por
+// capítulo de nível 1, e nav.xhtml/toc.ncx aninhados apontando para o
+// arquivo + âncora (id do bloco) de cada entrada. Documentos antigos, sem
+// índice utilizável, caem na divisão por h1/h2 ou em partes por tamanho.
 
 import { zipSync, strToU8 } from './vendor/fflate.mjs';
 
@@ -22,7 +27,7 @@ export function buildEpub(doc, cover = null) {
   const coverHref = cover?.bytes?.length ? `cover.${coverExt}` : null;
   const lang = doc.language || 'pt-BR';
   const title = doc.title || 'Documento sem título';
-  const chapters = splitChapters(doc);
+  const { chapters, nav } = planBook(doc);
   const identifier = `urn:uuid:${isUuid(doc.id) ? doc.id : newUuid()}`;
   const modified = toIsoUtc(doc.createdAt || new Date().toISOString());
 
@@ -34,7 +39,8 @@ export function buildEpub(doc, cover = null) {
     files[`OEBPS/${coverHref}`] = cover.bytes;
     files['OEBPS/cover.xhtml'] = strToU8(coverXhtml({ title, lang, coverHref }));
   }
-  files['OEBPS/nav.xhtml'] = strToU8(navXhtml({ title, lang, chapters }));
+  files['OEBPS/nav.xhtml'] = strToU8(navXhtml({ title, lang, nav }));
+  files['OEBPS/toc.ncx'] = strToU8(tocNcx({ title, lang, identifier, nav }));
   files['OEBPS/style.css'] = strToU8(STYLESHEET);
 
   chapters.forEach((chapter, index) => {
@@ -61,72 +67,148 @@ function newUuid() {
 }
 
 // ---------------------------------------------------------------------------
-// Capítulos
+// Capítulos e navegação
 // ---------------------------------------------------------------------------
 
-function splitChapters(doc) {
+// Decide a divisão em arquivos e a árvore de navegação.
+// chapters: [{ title, start, end, blocks }]  (start/end = índices globais)
+// nav: [{ text, level, href }] na ordem do índice.
+function planBook(doc) {
   const blocks = Array.isArray(doc.blocks) ? doc.blocks : [];
+  const toc = (Array.isArray(doc.toc) ? doc.toc : []).filter(
+    (e) => e && typeof e.text === 'string' && e.text.trim(),
+  );
 
-  let starts = [];
-  let splitLevel = 1;
-  let h1s = [];
-  let h2s = [];
-  blocks.forEach((b, i) => {
-    if (b.type === 'h1') h1s.push(i);
-    else if (b.type === 'h2') h2s.push(i);
-  });
+  // Índice com índice de bloco (extração atual): nível 1 vira arquivo.
+  const tocWithBlock = toc.filter(
+    (e) => Number.isInteger(e.block) && e.block >= 0 && e.block < blocks.length,
+  );
+  const level1 = tocWithBlock.filter((e) => (e.level || 1) === 1);
 
-  if (h1s.length) {
-    starts = h1s;
-  } else if (h2s.length) {
-    starts = h2s;
-    splitLevel = 2;
+  let starts = null;
+  let splitTitles = null;
+  if (level1.length >= 2 || (level1.length === 1 && tocWithBlock.length > 1)) {
+    starts = level1.map((e) => e.block);
+    splitTitles = level1.map((e) => e.text);
+  } else {
+    // Sem índice utilizável: divide por h1, senão h2 (documentos antigos).
+    const h1s = [];
+    const h2s = [];
+    blocks.forEach((b, i) => {
+      if (b.type === 'h1') h1s.push(i);
+      else if (b.type === 'h2') h2s.push(i);
+    });
+    if (h1s.length) starts = h1s;
+    else if (h2s.length) starts = h2s;
   }
 
-  if (starts.length) {
+  let chapters;
+  if (starts?.length) {
     // Rótulos ("CAPÍTULO 1") logo antes do título entram no mesmo capítulo.
-    starts = [...new Set(starts.map((i) => {
-      let s = i;
+    const titleByStart = new Map();
+    starts.forEach((start, i) => {
+      let s = start;
       while (s > 0 && blocks[s - 1].type === 'label') s--;
-      return s;
-    }))].sort((a, b) => a - b);
-
-    const chapters = [];
-    if (starts[0] > 0) {
-      const head = blocks.slice(0, starts[0]);
+      if (!titleByStart.has(s)) titleByStart.set(s, splitTitles?.[i]);
+    });
+    const uniqueStarts = [...titleByStart.keys()].sort((a, b) => a - b);
+    chapters = [];
+    if (uniqueStarts[0] > 0) {
+      const head = blocks.slice(0, uniqueStarts[0]);
       if (head.some((b) => b.type !== 'label')) {
-        chapters.push({ title: 'Abertura', blocks: head, splitLevel });
+        chapters.push({ title: 'Abertura', start: 0, end: uniqueStarts[0], frontMatter: true });
       }
     }
-    starts.forEach((start, i) => {
-      const end = i + 1 < starts.length ? starts[i + 1] : blocks.length;
+    uniqueStarts.forEach((start, i) => {
+      const end = i + 1 < uniqueStarts.length ? uniqueStarts[i + 1] : blocks.length;
       const slice = blocks.slice(start, end);
       const heading = slice.find((b) => /^h[1-3]$/.test(b.type));
+      const tocTitle = titleByStart.get(start);
       chapters.push({
-        title: heading ? heading.text : `Parte ${chapters.length + 1}`,
-        blocks: slice,
-        splitLevel,
+        title: tocTitle || (heading ? heading.text : `Parte ${chapters.length + 1}`),
+        start,
+        end,
       });
     });
-    return chapters;
-  }
-
-  // Sem títulos detectáveis: divide em partes de tamanho confortável.
-  const chapters = [];
-  let current = [];
-  let size = 0;
-  for (const b of blocks) {
-    current.push(b);
-    size += b.text.length;
-    if (size >= CHUNK_CHARS) {
-      chapters.push({ title: `Parte ${chapters.length + 1}`, blocks: current, splitLevel: 1 });
-      current = [];
-      size = 0;
+  } else {
+    // Sem títulos detectáveis: divide em partes de tamanho confortável.
+    chapters = [];
+    let start = 0;
+    let size = 0;
+    blocks.forEach((b, i) => {
+      size += String(b.text || '').length;
+      if (size >= CHUNK_CHARS && i + 1 < blocks.length) {
+        chapters.push({ title: `Parte ${chapters.length + 1}`, start, end: i + 1 });
+        start = i + 1;
+        size = 0;
+      }
+    });
+    if (start < blocks.length || !chapters.length) {
+      chapters.push({ title: chapters.length ? `Parte ${chapters.length + 1}` : 'Texto', start, end: blocks.length });
     }
   }
-  if (current.length) chapters.push({ title: `Parte ${chapters.length + 1}`, blocks: current, splitLevel: 1 });
-  if (!chapters.length) chapters.push({ title: 'Texto', blocks: [], splitLevel: 1 });
-  return chapters;
+
+  for (const chapter of chapters) {
+    chapter.blocks = blocks.slice(chapter.start, chapter.end);
+  }
+
+  // Âncora de cada bloco: id existente ou b<índice global> (o mesmo esquema
+  // da extração), gravado no XHTML do capítulo.
+  const anchorOf = (blockIndex) => {
+    const id = blocks[blockIndex]?.id;
+    return typeof id === 'string' && /^[A-Za-z][\w.-]*$/.test(id) ? id : `b${blockIndex}`;
+  };
+  const chapterOfBlock = (blockIndex) =>
+    chapters.findIndex((ch) => blockIndex >= ch.start && blockIndex < ch.end);
+  const blockIndexById = new Map();
+  blocks.forEach((b, i) => { if (b.id) blockIndexById.set(b.id, i); });
+
+  // Navegação a partir do índice do documento, quando toda entrada resolve
+  // para um arquivo/âncora; senão, um item por capítulo.
+  let nav = null;
+  if (toc.length) {
+    const resolved = [];
+    let allResolved = true;
+    for (const entry of toc) {
+      let blockIndex = Number.isInteger(entry.block) ? entry.block : blockIndexById.get(entry.id);
+      if (blockIndex == null || blockIndex < 0 || blockIndex >= blocks.length) {
+        allResolved = false;
+        break;
+      }
+      const chapterIndex = chapterOfBlock(blockIndex);
+      if (chapterIndex === -1) { allResolved = false; break; }
+      resolved.push({
+        text: entry.text,
+        level: Math.max(1, Math.min(3, entry.level || 1)),
+        href: `chapter-${chapterIndex + 1}.xhtml#${anchorOf(blockIndex)}`,
+      });
+    }
+    if (allResolved && resolved.length) {
+      nav = resolved;
+      // Abertura (front matter antes do 1º capítulo) entra no índice também.
+      if (chapters[0]?.frontMatter) {
+        nav = [{ text: 'Abertura', level: 1, href: 'chapter-1.xhtml' }, ...nav];
+      }
+    }
+  }
+  if (!nav) {
+    nav = chapters.map((ch, i) => ({ text: ch.title, level: 1, href: `chapter-${i + 1}.xhtml` }));
+  }
+
+  return { chapters, nav };
+}
+
+// Árvore aninhada a partir da lista plana com níveis.
+function navTree(nav) {
+  const root = [];
+  const stack = [{ level: 0, children: root }];
+  for (const entry of nav) {
+    const node = { ...entry, children: [] };
+    while (stack.length > 1 && stack[stack.length - 1].level >= entry.level) stack.pop();
+    stack[stack.length - 1].children.push(node);
+    stack.push({ level: entry.level, children: node.children });
+  }
+  return root;
 }
 
 // ---------------------------------------------------------------------------
@@ -154,7 +236,10 @@ function contentOpf({ doc, title, lang, identifier, modified, chapters, coverHre
       '\n    <item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>'
     : '';
   const coverSpine = coverHref ? '    <itemref idref="cover"/>\n' : '';
-  const creator = doc.author ? `\n    <dc:creator>${escapeXml(doc.author)}</dc:creator>` : '';
+  const creator = doc.author
+    ? `\n    <dc:creator id="creator">${escapeXml(doc.author)}</dc:creator>` +
+      '\n    <meta refines="#creator" property="role" scheme="marc:relators">aut</meta>'
+    : '';
 
   return `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id" xml:lang="${escapeXml(lang)}">
@@ -166,10 +251,11 @@ function contentOpf({ doc, title, lang, identifier, modified, chapters, coverHre
   </metadata>
   <manifest>
     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
     <item id="css" href="style.css" media-type="text/css"/>${coverItems}
 ${manifest}
   </manifest>
-  <spine>
+  <spine toc="ncx">
 ${coverSpine}${spine}
   </spine>
 </package>
@@ -192,10 +278,16 @@ function coverXhtml({ title, lang, coverHref }) {
 `;
 }
 
-function navXhtml({ title, lang, chapters }) {
-  const items = chapters
-    .map((ch, i) => `      <li><a href="chapter-${i + 1}.xhtml">${escapeXml(ch.title)}</a></li>`)
-    .join('\n');
+function navXhtml({ title, lang, nav }) {
+  const renderList = (nodes, indent) => {
+    const pad = ' '.repeat(indent);
+    const items = nodes.map((node) => {
+      const link = `<a href="${escapeXml(node.href)}">${escapeXml(node.text)}</a>`;
+      if (!node.children.length) return `${pad}  <li>${link}</li>`;
+      return `${pad}  <li>${link}\n${renderList(node.children, indent + 4)}\n${pad}  </li>`;
+    });
+    return `${pad}<ol>\n${items.join('\n')}\n${pad}</ol>`;
+  };
 
   return `<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html>
@@ -207,37 +299,77 @@ function navXhtml({ title, lang, chapters }) {
 <body>
   <nav epub:type="toc" id="toc">
     <h1>Sumário</h1>
-    <ol>
-${items}
-    </ol>
+${renderList(navTree(nav), 4)}
   </nav>
 </body>
 </html>
 `;
 }
 
+function tocNcx({ title, lang, identifier, nav }) {
+  let playOrder = 0;
+  const renderPoints = (nodes, indent) => {
+    const pad = ' '.repeat(indent);
+    return nodes.map((node) => {
+      playOrder += 1;
+      const order = playOrder;
+      const head =
+        `${pad}<navPoint id="nav-${order}" playOrder="${order}">\n` +
+        `${pad}  <navLabel><text>${escapeXml(node.text)}</text></navLabel>\n` +
+        `${pad}  <content src="${escapeXml(node.href)}"/>`;
+      if (!node.children.length) return `${head}\n${pad}</navPoint>`;
+      return `${head}\n${renderPoints(node.children, indent + 2)}\n${pad}</navPoint>`;
+    }).join('\n');
+  };
+  const depth = Math.max(1, ...nav.map((e) => e.level));
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd">
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1" xml:lang="${escapeXml(lang)}">
+  <head>
+    <meta name="dtb:uid" content="${escapeXml(identifier)}"/>
+    <meta name="dtb:depth" content="${depth}"/>
+    <meta name="dtb:totalPageCount" content="0"/>
+    <meta name="dtb:maxPageNumber" content="0"/>
+  </head>
+  <docTitle><text>${escapeXml(title)}</text></docTitle>
+  <navMap>
+${renderPoints(navTree(nav), 4)}
+  </navMap>
+</ncx>
+`;
+}
+
 function chapterXhtml({ chapter, lang, index }) {
-  const shift = chapter.splitLevel === 2 ? 1 : 0;
+  // Se o capítulo abre com h2 (divisão antiga por h2), sobe os títulos um
+  // nível no arquivo para o capítulo ter um h1.
+  const firstHeading = chapter.blocks.find((b) => /^h[1-3]$/.test(b.type));
+  const shift = firstHeading?.type === 'h2' ? 1 : 0;
   const body = chapter.blocks
-    .map((b) => {
+    .map((b, i) => {
       const text = escapeXml(b.text);
-      if (b.type === 'p') return `    <p>${text}</p>`;
-      if (b.type === 'label') return `    <p class="label">${text}</p>`;
-      const level = Math.max(1, Math.min(3, Number(b.type[1]) - shift));
-      return `    <h${level}>${text}</h${level}>`;
+      const globalIndex = chapter.start + i;
+      const anchor = typeof b.id === 'string' && /^[A-Za-z][\w.-]*$/.test(b.id) ? b.id : `b${globalIndex}`;
+      if (/^h[1-3]$/.test(b.type)) {
+        const level = Math.max(1, Math.min(3, Number(b.type[1]) - shift));
+        return `    <h${level} id="${anchor}">${text}</h${level}>`;
+      }
+      if (b.type === 'label') return `    <p class="label" id="${anchor}">${text}</p>`;
+      return `    <p id="${anchor}">${text}</p>`;
     })
     .join('\n');
+  const epubType = chapter.frontMatter ? 'frontmatter' : 'chapter';
 
   return `<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="${escapeXml(lang)}" lang="${escapeXml(lang)}">
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="${escapeXml(lang)}" lang="${escapeXml(lang)}">
 <head>
   <meta charset="utf-8"/>
   <title>${escapeXml(chapter.title)}</title>
   <link rel="stylesheet" type="text/css" href="style.css"/>
 </head>
 <body>
-  <section id="chapter-${index + 1}">
+  <section id="chapter-${index + 1}" epub:type="${epubType}">
 ${body}
   </section>
 </body>
