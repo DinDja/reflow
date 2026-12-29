@@ -3215,3 +3215,459 @@ html[data-theme="relaxante"] {
 .search-bar input::placeholder {
   color: var(--ink-faint);
 }
+
+/* ==========================================================================
+   Menu inferior em pílula flutuante + Início/Buscar + editar título
+   (pedido do Bruno, prints do Apple Books de 29/12/2026)
+   ========================================================================== */
+
+/* Espaço para a pílula não cobrir o fim do conteúdo, em qualquer largura */
+.library {
+  padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px));
+}
+
+.library-tabs {
+  position: fixed;
+  left: 50%;
+  right: auto;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 45;
+  display: flex;
+  gap: 4px;
+  width: min(560px, calc(100vw - 24px));
+  margin: 0;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 60%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow:
+    0 18px 42px -14px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 color-mix(in srgb, var(--ink) 14%, transparent);
+  transform: translateX(-50%);
+}
+
+.library-tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 4px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.library-tab svg {
+  width: 23px;
+  height: 23px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.library-tab.is-active {
+  background: color-mix(in srgb, var(--surface-2) 88%, var(--ink) 10%);
+  color: var(--ink);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+/* Engrenagem de configurações no topo */
+#config-btn.is-active {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+/* FAB e toast acima da pílula */
+@media (max-width: 720px) {
+  .fab-pdf {
+    bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+.toast {
+  bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+}
+
+/* ---------- Início ---------- */
+.home-add {
+  min-height: 2.6rem;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.home-add svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.home-section-title {
+  margin: 0 0 0.9rem;
+  font-family: var(--serif);
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.home-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+#home-recent-section {
+  margin-top: 2rem;
+}
+
+.home-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 132px;
+  gap: 1rem;
+  overflow-x: auto;
+  padding: 0.2rem 0.2rem 1rem;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.home-row::-webkit-scrollbar {
+  display: none;
+}
+
+.home-row .book-card {
+  scroll-snap-align: start;
+}
+
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 160px));
+  gap: 1.6rem 1rem;
+}
+
+/* Autor da capa tipográfica acima da pílula "Capa do PDF" */
+.book-cover-wrap:has(.book-cover-set) .bc-fallback {
+  padding-bottom: 3.6rem;
+}
+
+/* Fora da estante de madeira, sem a tábua da prateleira sobre o título */
+.home-row .book-cover-wrap,
+.home-grid .book-cover-wrap {
+  margin-top: 0;
+}
+
+.home-row .book-info,
+.home-grid .book-info {
+  padding-top: 0.55rem;
+}
+
+.home-row .book-info::before,
+.home-grid .book-info::before {
+  display: none;
+}
+
+.book-author {
+  margin: 0 0 0.12rem;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 0.84rem;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-empty {
+  max-width: 30rem;
+  margin: clamp(1.5rem, 8vh, 4rem) auto 0;
+  padding: 2rem 1.6rem;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  text-align: center;
+}
+
+.home-empty-title {
+  margin: 0 0 0.5rem;
+  font-family: var(--serif);
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.home-empty-text {
+  margin: 0 0 1.3rem;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+.home-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+/* ---------- Buscar ---------- */
+.library-search-form {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 1rem;
+  padding: 0.35rem 0.35rem 0.35rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.library-search-form input {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.6rem;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.05rem;
+  outline: none;
+}
+
+.library-search-form input::placeholder {
+  color: var(--ink-faint);
+}
+
+#tab-search .store-more:disabled {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
+}
+
+/* ---------- Menu "..." do livro ---------- */
+.book-menu-btn {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.45rem;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(22, 15, 8, 0.55);
+  color: #fff7ea;
+  opacity: 0.9;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.book-menu-btn:hover,
+.book-menu-btn[aria-expanded="true"] {
+  background: rgba(22, 15, 8, 0.85);
+  opacity: 1;
+}
+
+.book-menu-btn svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.book-menu {
+  position: fixed;
+  z-index: 90;
+  width: 232px;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 60%, transparent);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--sheet, var(--surface)) 92%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
+  box-shadow: var(--shadow-lg);
+  animation: fade-in 0.15s ease;
+}
+
+.book-menu button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.72rem 0.8rem;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.book-menu button:hover,
+.book-menu button:focus-visible {
+  background: var(--surface-2);
+}
+
+.book-menu button + button {
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 12px 12px;
+}
+
+.book-menu button.is-danger {
+  color: var(--danger);
+}
+
+.book-menu button svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- Editar título e autor ---------- */
+.edit-sheet {
+  position: fixed;
+  left: 50%;
+  right: auto;
+  bottom: 0;
+  top: auto;
+  z-index: 70;
+  width: min(100%, 34rem);
+  max-height: 92dvh;
+  overflow-y: auto;
+  padding-bottom: calc(1.4rem + env(safe-area-inset-bottom, 0px));
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 28px 28px 0 0;
+  background: var(--sheet, var(--surface));
+  box-shadow: var(--shadow-lg);
+  transform: translateX(-50%);
+  animation: sheet-up 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+  overscroll-behavior: contain;
+}
+
+#edit-form {
+  padding: 0.4rem 1.2rem 0;
+}
+
+.edit-field {
+  display: block;
+  margin-bottom: 1rem;
+}
+
+.edit-field span {
+  display: block;
+  margin: 0 0 0.4rem 0.2rem;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.edit-field input {
+  width: 100%;
+  min-height: 3.1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--sheet-pill, var(--surface-2));
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.05rem;
+  outline: none;
+}
+
+.edit-field input:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 1px;
+}
+
+.edit-field input::placeholder {
+  color: var(--ink-faint);
+}
+
+.edit-error {
+  margin: -0.5rem 0 1rem 0.2rem;
+  color: var(--danger);
+  font-size: 0.87rem;
+  font-weight: 600;
+}
+
+.edit-actions {
+  display: flex;
+  gap: 0.7rem;
+  margin-top: 0.4rem;
+}
+
+.edit-actions .btn {
+  flex: 1;
+  min-height: 3.1rem;
+  border-radius: 999px;
+}
+
+.edit-save {
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 750;
+}
+
+.edit-save:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+
+.edit-save:disabled {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
+}
+
+/* Editar a partir da folha de capítulos do leitor */
+.toc-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  padding: 0.38rem 0.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sheet-pill, var(--surface-2));
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.toc-edit-btn:hover {
+  color: var(--ink);
+}
+
+.toc-edit-btn svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

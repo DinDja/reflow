@@ -46,6 +46,12 @@
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></symbol>
     <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.2"/><circle cx="8.6" cy="9.8" r="1.5"/><path d="M4 16.4l4.6-4a1.4 1.4 0 0 1 1.8 0l3.2 2.8 2.2-1.9a1.4 1.4 0 0 1 1.8 0L20 15.6"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.8 12 3.6l8 7.2M6.2 9.4V20a.8.8 0 0 0 .8.8h3.4v-5.6h3.2v5.6H17a.8.8 0 0 0 .8-.8V9.4"/></symbol>
+    <symbol id="i-library" viewBox="0 0 24 24"><path d="M5.2 4.2v15.6M9.4 4.2v15.6M5.2 4.2h4.2M5.2 19.8h4.2"/><path d="m13.4 5.4 3.9-1 3.4 13.9-3.9 1z"/><path d="m14.6 9.2 3.6-.9"/></symbol>
+    <symbol id="i-store" viewBox="0 0 24 24"><path d="M5.4 8h13.2l-1 11.2a1.6 1.6 0 0 1-1.6 1.4H8a1.6 1.6 0 0 1-1.6-1.4z"/><path d="M8.8 10.4V6.8a3.2 3.2 0 0 1 6.4 0v3.6"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.35" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17.5 7H20M4 12h3M11.5 12H20M4 17h11M19.5 17H20"/><circle cx="15.2" cy="7" r="2.3"/><circle cx="9.2" cy="12" r="2.3"/><circle cx="17.2" cy="17" r="2.3"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M16.8 4.6a2.05 2.05 0 0 1 2.9 2.9L8.6 18.6 4.4 19.9l1.3-4.2z"/><path d="m14.7 6.7 2.6 2.6"/></symbol>
   </svg>
 
   <!-- ===================== HOME / ESTANTE ===================== -->
@@ -59,6 +65,9 @@
         <span class="brand-name">Reflow</span>
       </a>
       <div class="header-actions">
+        <button type="button" class="icon-btn" id="config-btn" aria-label="Configurações" aria-pressed="false" title="Configurações">
+          <svg aria-hidden="true"><use href="#i-gear"></use></svg>
+        </button>
         <button type="button" class="icon-btn theme-toggle" data-theme-toggle aria-label="Mudar para o tema escuro" title="Alternar tema claro / escuro">
           <svg class="icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
           <svg class="icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
@@ -67,12 +76,49 @@
     </header>
 
     <main class="library is-empty" id="library">
-      <nav class="library-tabs" role="tablist" aria-label="Biblioteca e loja">
-        <button type="button" role="tab" class="library-tab is-active" data-tab="library" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4a2 2 0 0 0-2-2H6.5A2.5 2.5 0 0 0 4 4.5z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span>Biblioteca</span></button>
-        <button type="button" role="tab" class="library-tab" data-tab="store" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m20 20-3.8-3.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Descobrir</span></button>
-        <button type="button" role="tab" class="library-tab" data-tab="config" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Configurações</span></button>
+      <nav class="library-tabs" role="tablist" aria-label="Início, biblioteca, loja de livros e buscar">
+        <button type="button" role="tab" class="library-tab is-active" data-tab="home" aria-selected="true"><svg aria-hidden="true"><use href="#i-home"></use></svg><span>Início</span></button>
+        <button type="button" role="tab" class="library-tab" data-tab="library" aria-selected="false"><svg aria-hidden="true"><use href="#i-library"></use></svg><span>Biblioteca</span></button>
+        <button type="button" role="tab" class="library-tab" data-tab="store" aria-selected="false"><svg aria-hidden="true"><use href="#i-store"></use></svg><span>Loja de Livros</span></button>
+        <button type="button" role="tab" class="library-tab" data-tab="search" aria-selected="false"><svg aria-hidden="true"><use href="#i-search"></use></svg><span>Buscar</span></button>
       </nav>
-      <div id="tab-library">
+
+      <section id="tab-home" aria-labelledby="home-title">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Sua leitura</p>
+            <h2 id="home-title">Início</h2>
+          </div>
+          <button type="button" class="btn btn-ghost home-add" id="home-add">
+            <svg aria-hidden="true"><use href="#i-plus"></use></svg>
+            <span>Adicionar livro</span>
+          </button>
+        </div>
+
+        <div class="home-empty" id="home-empty" hidden>
+          <p class="home-empty-title">Sua estante está vazia</p>
+          <p class="home-empty-text">Adicione um PDF ou EPUB do seu aparelho, ou baixe um clássico gratuito na Loja de Livros.</p>
+          <div class="home-empty-actions">
+            <button type="button" class="btn edit-save" id="home-empty-add">Adicionar livro</button>
+            <button type="button" class="btn btn-ghost" id="home-empty-store">Explorar a loja</button>
+          </div>
+        </div>
+
+        <section id="home-continue-section" aria-labelledby="home-continue-title" hidden>
+          <h3 class="home-section-title" id="home-continue-title">Continuar</h3>
+          <div class="home-row" id="home-continue"></div>
+        </section>
+
+        <section id="home-recent-section" aria-labelledby="home-recent-title" hidden>
+          <div class="home-section-head">
+            <h3 class="home-section-title" id="home-recent-title">Recentes</h3>
+            <button type="button" class="link-btn" id="home-see-library">Ver biblioteca</button>
+          </div>
+          <div class="home-grid" id="home-recent"></div>
+        </section>
+      </section>
+
+      <div id="tab-library" hidden>
       <section class="upload-panel" id="upload-card" aria-label="Adicionar PDF ou EPUB">
         <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Escolher um arquivo PDF ou EPUB para adicionar à estante">
           <input type="file" id="file-input" accept="application/pdf,.pdf,application/epub+zip,.epub" hidden>
@@ -130,7 +176,7 @@
         <div class="section-head">
           <div>
             <p class="section-kicker">Domínio público · grátis</p>
-            <h2 id="store-title">Descobrir livros</h2>
+            <h2 id="store-title">Loja de Livros</h2>
           </div>
         </div>
         <form class="store-search" id="store-form" role="search">
@@ -146,6 +192,23 @@
         <p class="store-status" id="store-status" role="status"></p>
         <div class="store-grid" id="store-grid"></div>
         <button type="button" class="store-more" id="store-more" hidden>Ver mais</button>
+      </section>
+
+      <section class="search-tab" id="tab-search" aria-labelledby="search-tab-title" hidden>
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Biblioteca e loja</p>
+            <h2 id="search-tab-title">Buscar</h2>
+          </div>
+        </div>
+        <form class="library-search-form" id="library-search-form" role="search">
+          <svg class="search-bar-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+          <input type="search" id="library-search" placeholder="Título ou autor" aria-label="Buscar na sua biblioteca" autocomplete="off">
+        </form>
+        <p class="store-status" id="library-search-status" role="status"></p>
+        <div class="home-grid" id="library-search-results"></div>
+        <p class="shelf-none" id="library-search-none" hidden>Nenhum livro da sua biblioteca bate com essa busca.</p>
+        <button type="button" class="store-more" id="search-in-store" disabled>Buscar na Loja de Livros</button>
       </section>
 
       <section class="config" id="config-section" aria-labelledby="config-title" hidden>
@@ -287,6 +350,10 @@
       <div class="drawer-title-wrap">
         <h2 id="toc-title">Capítulos</h2>
         <p class="drawer-page" id="toc-page"></p>
+        <button type="button" class="toc-edit-btn" id="toc-edit-book">
+          <svg aria-hidden="true"><use href="#i-pencil"></use></svg>
+          <span>Editar título e autor</span>
+        </button>
       </div>
     </div>
     <div class="sheet-tabs" role="tablist" aria-label="Capítulos, marcadores e destaques">
@@ -370,6 +437,43 @@
       <button type="button" class="icon-btn sheet-close" id="search-close" aria-label="Fechar busca">
         <svg aria-hidden="true"><use href="#i-x"></use></svg>
       </button>
+    </form>
+  </section>
+
+  <!-- ===================== OPÇÕES DO LIVRO / EDITAR TÍTULO ===================== -->
+  <div class="book-menu" id="book-menu" role="menu" aria-label="Opções do livro" hidden>
+    <button type="button" role="menuitem" id="book-menu-edit">
+      <svg aria-hidden="true"><use href="#i-pencil"></use></svg>
+      <span>Editar título e autor</span>
+    </button>
+    <button type="button" role="menuitem" class="is-danger" id="book-menu-remove">
+      <svg aria-hidden="true"><use href="#i-trash"></use></svg>
+      <span>Remover da estante</span>
+    </button>
+  </div>
+
+  <div class="scrim" id="edit-scrim" hidden></div>
+  <section class="edit-sheet" id="edit-sheet" role="dialog" aria-modal="true" aria-labelledby="edit-title" hidden>
+    <div class="sheet-head">
+      <button type="button" class="icon-btn sheet-close" id="edit-close" aria-label="Fechar edição do livro">
+        <svg aria-hidden="true"><use href="#i-x"></use></svg>
+      </button>
+      <h2 id="edit-title">Editar título e autor</h2>
+    </div>
+    <form id="edit-form" novalidate>
+      <label class="edit-field">
+        <span>Título</span>
+        <input type="text" id="edit-book-title" autocomplete="off" maxlength="300">
+      </label>
+      <p class="edit-error" id="edit-error" role="alert" hidden>O título não pode ficar vazio.</p>
+      <label class="edit-field">
+        <span>Autor</span>
+        <input type="text" id="edit-book-author" autocomplete="off" maxlength="200" placeholder="Autor desconhecido">
+      </label>
+      <div class="edit-actions">
+        <button type="button" class="btn btn-ghost" id="edit-cancel">Cancelar</button>
+        <button type="submit" class="btn edit-save" id="edit-save">Salvar</button>
+      </div>
     </form>
   </section>
 
