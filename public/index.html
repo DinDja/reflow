@@ -89,10 +89,17 @@
             <p class="section-kicker">Sua leitura</p>
             <h2 id="home-title">Início</h2>
           </div>
+          <div class="home-head-actions">
+            <button type="button" class="goal-ring-btn" id="goal-ring" aria-label="Metas de leitura de hoje">
+              <svg viewBox="0 0 64 64" aria-hidden="true"><circle class="ring-track" cx="32" cy="32" r="27"/><circle class="ring-fill" id="goal-ring-fill" cx="32" cy="32" r="27"/></svg>
+              <span class="goal-ring-num" id="goal-ring-num">0</span>
+              <span class="goal-ring-goal" id="goal-ring-goal">30</span>
+            </button>
           <button type="button" class="btn btn-ghost home-add" id="home-add">
             <svg aria-hidden="true"><use href="#i-plus"></use></svg>
             <span>Adicionar livro</span>
           </button>
+          </div>
         </div>
 
         <div class="home-empty" id="home-empty" hidden>
@@ -267,6 +274,36 @@
         <div class="config-card">
           <h3>Sobre</h3>
           <p class="config-info">Reflow, leitor pessoal de PDF e EPUB. Seus arquivos são processados e guardados localmente, sem envio a servidor. A loja busca livros em domínio público no Project Gutenberg e no Internet Archive.</p>
+        </div>
+      </section>
+
+      <section class="goals" id="goals-section" aria-labelledby="goals-title" hidden>
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Sua leitura</p>
+            <h2 id="goals-title">Metas de leitura</h2>
+            <p class="goals-sub">Leia um pouco todos os dias e acompanhe seu progresso.</p>
+          </div>
+          <button type="button" class="btn btn-ghost home-add" id="goals-back">Voltar</button>
+        </div>
+        <div class="config-card goals-card">
+          <h3>Leitura de hoje</h3>
+          <div class="goal-big">
+            <svg viewBox="0 0 200 200" aria-hidden="true"><circle class="ring-track" cx="100" cy="100" r="88"/><circle class="ring-fill" id="goal-big-fill" cx="100" cy="100" r="88"/></svg>
+            <div class="goal-big-center"><span class="goal-big-time" id="goal-today-time">0:00</span></div>
+          </div>
+          <button type="button" class="link-btn goal-edit" id="goal-daily-edit">de sua meta de 30 minutos</button>
+          <button type="button" class="btn edit-save btn-block" id="goal-continue">Continuar lendo</button>
+        </div>
+        <div class="config-card goals-card">
+          <h3>Esta semana</h3>
+          <div class="goal-week" id="goal-week"></div>
+          <p class="config-info" id="goal-streak">Começar uma nova sequência</p>
+        </div>
+        <div class="config-card goals-card">
+          <h3 id="goal-year-title">Livros lidos este ano</h3>
+          <div class="goal-year-grid" id="goal-year-grid"></div>
+          <button type="button" class="link-btn goal-edit" id="goal-annual-edit">Meta anual: 12 livros</button>
         </div>
       </section>
       <button type="button" class="fab-pdf" id="fab-pdf" aria-label="Adicionar PDF ou EPUB">

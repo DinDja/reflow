@@ -384,6 +384,7 @@ function renderShelf() {
 
 /** Início: "Continuar" (em leitura, mais recente primeiro) + "Recentes". */
 function renderHome() {
+  renderGoalRing();
   if (!els.homeContinue || !els.homeRecent) return;
   const inProgress = state.shelf
     .filter((book) => {
@@ -1925,6 +1926,7 @@ function flushProgress() {
     updatedAt: Date.now(),
   };
   state.progress[book.id] = entry;
+  if (entry.ratio >= 0.98) noteBookFinished(book.id);
   db.putProgress(entry).catch((err) => console.warn('[progresso] falha ao salvar:', err));
 }
 
@@ -1943,6 +1945,7 @@ function openReader(book, progressEntry) {
   closeEditBook();
   buildReader(book);
   showView('reader');
+  startGoalTracking();
   jumpTo(0);
 
   // Espera o navegador aplicar o layout da vista do leitor antes de medir.
@@ -1953,6 +1956,7 @@ function openReader(book, progressEntry) {
 }
 
 function goHome() {
+  stopGoalTracking();
   const lastId = state.book?.id || null;
   settleFlip();
   flushProgress();
@@ -3434,6 +3438,7 @@ function showTab(target) {
     store: $('#store-section'),
     search: els.tabSearch,
     config: $('#config-section'),
+    goals: $('#goals-section'),
   };
   if (!sections[target]) return;
   if (target !== 'config') state.lastTab = target;
@@ -3455,6 +3460,7 @@ function showTab(target) {
   const fab = $('#fab-pdf');
   if (fab) fab.hidden = target !== 'home' && target !== 'library';
   if (target === 'config') syncConfigPage();
+  if (target === 'goals') renderGoals();
   if (target === 'search') {
     renderLibrarySearch();
     setTimeout(() => els.librarySearch?.focus({ preventScroll: true }), 60);
@@ -3544,6 +3550,190 @@ function bindStore() {
 }
 
 
+// ---------------------------------------------------------------------------
+// Metas de leitura (anel no Início + tela de metas, estilo Apple Books)
+// Tempo conta só com o leitor aberto e visível; pausa após 5 min sem
+// interação (virar página, tocar, rolar, tecla) para não inflar a meta.
+// ---------------------------------------------------------------------------
+const GOALS_KEY = 'reflow.goals.v1';
+const GOAL_IDLE_MS = 5 * 60 * 1000;
+let goalsCache = null;
+let goalTimer = null;
+let goalLastTick = 0;
+let goalLastInteract = 0;
+
+function loadGoals() {
+  if (goalsCache) return goalsCache;
+  let g = {};
+  try { g = JSON.parse(localStorage.getItem(GOALS_KEY) || '{}') || {}; } catch { g = {}; }
+  goalsCache = {
+    dailyGoal: Math.max(1, Number(g.dailyGoal) || 30),
+    annualGoal: Math.max(1, Number(g.annualGoal) || 12),
+    days: g.days && typeof g.days === 'object' ? g.days : {},
+    finished: g.finished && typeof g.finished === 'object' ? g.finished : {},
+  };
+  return goalsCache;
+}
+function saveGoals() {
+  try { localStorage.setItem(GOALS_KEY, JSON.stringify(loadGoals())); } catch {}
+}
+function dayKey(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function todaySeconds() { return Math.floor(Number(loadGoals().days[dayKey()]) || 0); }
+function formatGoalTime(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+}
+function setRing(el, ratio) {
+  if (!el) return;
+  const r = Number(el.getAttribute('r')) || 27;
+  const c = 2 * Math.PI * r;
+  el.style.strokeDasharray = String(c);
+  el.style.strokeDashoffset = String(c * (1 - clamp(ratio, 0, 1)));
+}
+function renderGoalRing() {
+  const g = loadGoals(), sec = todaySeconds();
+  const num = $('#goal-ring-num'), goal = $('#goal-ring-goal');
+  if (num) num.textContent = String(Math.floor(sec / 60));
+  if (goal) goal.textContent = String(g.dailyGoal);
+  setRing($('#goal-ring-fill'), sec / (g.dailyGoal * 60));
+  const btn = $('#goal-ring');
+  if (btn) btn.setAttribute('aria-label', `Metas de leitura: ${Math.floor(sec / 60)} de ${g.dailyGoal} minutos hoje`);
+}
+function goalStreak() {
+  const days = loadGoals().days;
+  let streak = 0;
+  const d = new Date();
+  if (!(Number(days[dayKey(d)]) > 0)) d.setDate(d.getDate() - 1);
+  while (Number(days[dayKey(d)]) > 0) { streak++; d.setDate(d.getDate() - 1); }
+  return streak;
+}
+function renderGoals() {
+  const g = loadGoals(), sec = todaySeconds();
+  renderGoalRing();
+  const t = $('#goal-today-time'); if (t) t.textContent = formatGoalTime(sec);
+  setRing($('#goal-big-fill'), sec / (g.dailyGoal * 60));
+  const de = $('#goal-daily-edit');
+  if (de) de.textContent = `de sua meta de ${g.dailyGoal} minutos`;
+  const ae = $('#goal-annual-edit');
+  if (ae) ae.textContent = `Meta anual: ${g.annualGoal} livros`;
+  // Semana domingo a sábado
+  const week = $('#goal-week');
+  if (week) {
+    week.replaceChildren();
+    const now = new Date(), start = new Date(now);
+    start.setDate(now.getDate() - now.getDay());
+    'DSTQQSS'.split('').forEach((letter, i) => {
+      const d = new Date(start); d.setDate(start.getDate() + i);
+      const read = Number(g.days[dayKey(d)]) > 0;
+      const cell = document.createElement('div');
+      cell.className = 'goal-day' + (read ? ' is-read' : '') + (dayKey(d) === dayKey(now) ? ' is-today' : '');
+      cell.innerHTML = `<span class="goal-day-letter">${letter}</span><span class="goal-day-dot">${read ? '✓' : d.getDate()}</span>`;
+      week.append(cell);
+    });
+  }
+  const streak = goalStreak();
+  const st = $('#goal-streak');
+  if (st) st.textContent = streak > 0
+    ? `Sequência de ${streak} ${streak === 1 ? 'dia' : 'dias'} lendo`
+    : 'Começar uma nova sequência';
+  // Livros concluídos no ano + espaços numerados
+  const year = new Date().getFullYear();
+  const yt = $('#goal-year-title');
+  if (yt) yt.textContent = `Livros lidos este ano (${year})`;
+  const grid = $('#goal-year-grid');
+  if (grid) {
+    for (const url of state.goalCoverUrls || []) URL.revokeObjectURL(url);
+    state.goalCoverUrls = [];
+    grid.replaceChildren();
+    const done = Object.entries(g.finished)
+      .filter(([, ts]) => new Date(ts).getFullYear() === year)
+      .sort((a, b) => a[1] - b[1]);
+    const slots = Math.max(g.annualGoal, done.length);
+    for (let i = 0; i < slots; i++) {
+      const slot = document.createElement('div');
+      slot.className = 'goal-book-slot';
+      const entry = done[i];
+      const book = entry && state.shelf.find((b) => b.id === entry[0]);
+      if (book && book.cover instanceof Blob && book.cover.size > 0) {
+        const url = URL.createObjectURL(book.cover);
+        state.goalCoverUrls.push(url);
+        const img = document.createElement('img');
+        img.src = url; img.alt = book.doc?.title || '';
+        slot.append(img);
+      } else if (book) {
+        slot.classList.add('is-done');
+        slot.textContent = (book.doc?.title || '?').slice(0, 2).toUpperCase();
+        slot.title = book.doc?.title || '';
+      } else {
+        slot.classList.add('is-empty');
+        slot.textContent = String(i + 1);
+      }
+      grid.append(slot);
+    }
+  }
+  const cont = $('#goal-continue');
+  if (cont) {
+    const current = state.shelf
+      .filter((b) => { const p = progressFor(b.id).percent; return p > 0 && p < 98; })
+      .sort((a, b) => (state.progress[b.id]?.updatedAt || 0) - (state.progress[a.id]?.updatedAt || 0))[0];
+    cont.textContent = current ? `Continuar lendo: ${truncate(current.doc?.title || 'livro', 32)}` : 'Continuar lendo';
+    cont.onclick = () => { if (current) openBook(current.id); else showTab('library'); };
+  }
+}
+function noteBookFinished(id) {
+  const g = loadGoals();
+  if (!g.finished[id]) { g.finished[id] = Date.now(); saveGoals(); }
+}
+function goalTick() {
+  const now = Date.now();
+  const elapsed = Math.min(10, (now - goalLastTick) / 1000);
+  goalLastTick = now;
+  if (document.visibilityState !== 'visible' || !state.book) return;
+  if (now - goalLastInteract > GOAL_IDLE_MS) return;
+  const g = loadGoals(), key = dayKey();
+  g.days[key] = (Number(g.days[key]) || 0) + elapsed;
+  saveGoals();
+  renderGoalRing();
+  if (state.tab === 'goals') renderGoals();
+}
+function startGoalTracking() {
+  goalLastTick = Date.now();
+  goalLastInteract = Date.now();
+  if (!goalTimer) goalTimer = setInterval(goalTick, 1000);
+}
+function stopGoalTracking() {
+  goalTick();
+  if (goalTimer) { clearInterval(goalTimer); goalTimer = null; }
+  renderGoalRing();
+}
+function bindGoals() {
+  $('#goal-ring')?.addEventListener('click', () => { showTab('goals'); jumpTo(0); });
+  $('#goals-back')?.addEventListener('click', () => { showTab('home'); jumpTo(0); });
+  $('#goal-daily-edit')?.addEventListener('click', () => {
+    const g = loadGoals();
+    const v = prompt('Meta diária de leitura (minutos):', String(g.dailyGoal));
+    const n = Math.round(Number(v));
+    if (v !== null && n >= 1 && n <= 1440) { g.dailyGoal = n; saveGoals(); renderGoals(); }
+  });
+  $('#goal-annual-edit')?.addEventListener('click', () => {
+    const g = loadGoals();
+    const v = prompt('Meta de livros por ano:', String(g.annualGoal));
+    const n = Math.round(Number(v));
+    if (v !== null && n >= 1 && n <= 365) { g.annualGoal = n; saveGoals(); renderGoals(); }
+  });
+  for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
+    document.addEventListener(ev, () => { goalLastInteract = Date.now(); }, { passive: true });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { goalTick(); saveGoals(); }
+    else { goalLastTick = Date.now(); goalLastInteract = Date.now(); }
+  });
+  renderGoalRing();
+}
+
 async function init() {
   state.settings = loadSettings();
   applySettings();
@@ -3551,6 +3741,7 @@ async function init() {
   bindHomeEvents();
   bindReaderEvents();
   bindSettingsEvents();
+  bindGoals();
   document.body.dataset.view = 'home';
   showTab('home');
 
