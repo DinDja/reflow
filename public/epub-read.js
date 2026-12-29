@@ -9,16 +9,65 @@
 
 const DECODER = new TextDecoder('utf-8');
 
+// Entidades nomeadas: no navegador quem decodifica é o próprio parser
+// HTML (textarea), que conhece a tabela inteira. Fora do navegador
+// (teste em Node) vale a tabela abaixo: latinas acentuadas + pontuação.
+// A substituição é em uma passada só, então "&amp;eacute;" vira o texto
+// literal "&eacute;", sem decodificar duas vezes.
+const NAMED_ENTITIES = (() => {
+  const map = {
+    amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+    mdash: '—', ndash: '–', hellip: '…', ldquo: '“', rdquo: '”',
+    lsquo: '‘', rsquo: '’', sbquo: '‚', bdquo: '„', laquo: '«', raquo: '»',
+    lsquo2: '‹', rsaquo: '›', lsaquo: '‹', bull: '•', middot: '·',
+    copy: '©', reg: '®', trade: '™', deg: '°', plusmn: '±', times: '×',
+    divide: '÷', frac12: '½', frac14: '¼', frac34: '¾', sup1: '¹',
+    sup2: '²', sup3: '³', micro: 'µ', para: '¶', sect: '§', dagger: '†',
+    Dagger: '‡', permil: '‰', prime: '′', Prime: '″', euro: '€',
+    pound: '£', yen: '¥', cent: '¢', curren: '¤', brvbar: '¦', uml: '¨',
+    ordf: 'ª', ordm: 'º', iexcl: '¡', iquest: '¿', szlig: 'ß',
+    agrave: 'à', aelig: 'æ', AElig: 'Æ', oelig: 'œ', OElig: 'Œ',
+    eth: 'ð', ETH: 'Ð', thorn: 'þ', THORN: 'Þ', oslash: 'ø', Oslash: 'Ø',
+    aring: 'å', Aring: 'Å', scaron: 'š', Scaron: 'Š', zcaron: 'ž',
+    Zcaron: 'Ž', fnof: 'ƒ', circ: 'ˆ', tilde: '˜', ensp: ' ', emsp: ' ',
+    thinsp: ' ', zwnj: '', zwj: '', lrm: '', rlm: '', shy: '',
+    minus: '−', lowast: '∗', radic: '√', infin: '∞', ne: '≠', le: '≤',
+    ge: '≥', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', omega: 'ω',
+    Omega: 'Ω', pi: 'π', Sigma: 'Σ', Delta: 'Δ',
+  };
+  const accents = {
+    grave: '̀', acute: '́', circ: '̂', tilde: '̃', uml: '̈',
+    ring: '̊', cedil: '̧', macr: '̄', breve: '̆', dot: '̇',
+    ogon: '̨', caron: '̌', dblac: '̋',
+  };
+  for (const letter of 'aeiouyAEIOUYnNcCsSzZlLrRgG') {
+    for (const [name, combining] of Object.entries(accents)) {
+      const composed = (letter + combining).normalize('NFC');
+      if (composed.length === 1) map[letter + name] = composed;
+    }
+  }
+  return map;
+})();
+
+let entityDecoderEl = null;
+
 function decodeEntities(text) {
-  return String(text ?? '')
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => safeCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => safeCodePoint(parseInt(dec, 10)))
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&apos;/gi, "'")
-    .replace(/&amp;/gi, '&');
+  const raw = String(text ?? '');
+  if (!raw.includes('&')) return raw;
+  if (typeof document !== 'undefined' && document.createElement) {
+    entityDecoderEl ??= document.createElement('textarea');
+    entityDecoderEl.innerHTML = raw;
+    return entityDecoderEl.value;
+  }
+  return raw.replace(/&(#x[0-9a-f]+|#\d+|[a-zA-Z][a-zA-Z0-9]+);/gi, (whole, body) => {
+    if (body[0] === '#') {
+      const code = body[1] === 'x' || body[1] === 'X'
+        ? parseInt(body.slice(2), 16)
+        : parseInt(body.slice(1), 10);
+      return safeCodePoint(code) || whole;
+    }
+    return NAMED_ENTITIES[body] ?? whole;
+  });
 }
 
 function safeCodePoint(code) {
@@ -29,10 +78,24 @@ function safeCodePoint(code) {
   }
 }
 
+const INLINE_TAGS =
+  'span|b|i|em|strong|a|sup|sub|small|abbr|cite|q|code|font|u|s|mark|time|wbr';
+
 function cleanText(html) {
+  let inner = String(html ?? '');
+  // Capitular: letra inicial em elemento próprio (class drop/capitular ou
+  // span de uma letra só no começo do bloco) cola no resto da palavra,
+  // mesmo se houver espaço depois do elemento: "E" + "ra" = "Era".
+  inner = inner.replace(
+    /^\s*<(?:span|font|b|strong)\b[^>]*(?:class|style)\s*=\s*"[^"]*(?:drop|capitular|initial|lettrine|font-size)[^"]*"[^>]*>\s*([A-Za-zÀ-Þ])\s*<\/(?:span|font|b|strong)>\s*(?=[a-zà-ÿ])/i,
+    '$1',
+  );
   return decodeEntities(
-    String(html ?? '')
+    inner
       .replace(/<br\s*\/?>/gi, ' ')
+      // Tag inline não separa palavra: <span>E</span>ra continua "Era",
+      // e <em>palavra</em> colada na pontuação não ganha espaço.
+      .replace(new RegExp(`</?(?:${INLINE_TAGS})\\b[^>]*>`, 'gi'), '')
       .replace(/<[^>]+>/g, ' '),
   )
     .replace(/\s+/g, ' ')
@@ -193,7 +256,30 @@ function xhtmlToBlocks(xhtml) {
     }
   }
   void lastEnd;
-  return blocks;
+  return dropDuplicateHeadings(blocks);
+}
+
+// Título repetido no começo do documento (h1 e logo abaixo o mesmo texto
+// em outro elemento, comum em EPUB convertido) aparece uma vez só.
+function normalizeHeading(text) {
+  return String(text)
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function dropDuplicateHeadings(blocks) {
+  const seen = new Set();
+  return blocks.filter((block, index) => {
+    if (index > 2) return true;
+    const key = normalizeHeading(block.text);
+    if (!key || block.text.length > 120) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -299,7 +385,13 @@ export async function parseEpub(buffer, { filename = '' } = {}) {
     const label = labels.get(path);
     const firstHeadingAt = docBlocks.findIndex((b) => b.type === 'h1' || b.type === 'h2');
     if (label && firstHeadingAt === -1) {
-      docBlocks.unshift({ type: 'h1', text: label });
+      // Se o primeiro bloco já é o título do sumário, promove ele a h1
+      // em vez de inserir o mesmo título de novo acima.
+      if (normalizeHeading(docBlocks[0].text) === normalizeHeading(label)) {
+        docBlocks[0].type = 'h1';
+      } else {
+        docBlocks.unshift({ type: 'h1', text: label });
+      }
     }
 
     let tocEntryMade = false;
