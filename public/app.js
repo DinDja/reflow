@@ -12,6 +12,7 @@
 
 import * as db from './db.js';
 import { renderCover } from './cover.js';
+import { searchBdebooks } from './bdebooks.js';
 
 // ---------------------------------------------------------------------------
 // Utilidades
@@ -3236,12 +3237,14 @@ function bindSettingsEvents() {
 // Inicialização
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
-// Loja de domínio público: Project Gutenberg (Gutendex) + Internet Archive.
+// Loja de domínio público: Project Gutenberg (Gutendex), Internet Archive e
+// BDeBooks. Na BDeBooks só entram livros cuja página afirma domínio público
+// ou licença Creative Commons (ver bdebooks.js); sem aviso, nem aparece.
 // Busca, capa e download direto para a estante. Texto puro vira blocos sem
 // passar pela extração de PDF; PDF do Archive entra pelo fluxo normal.
 // ---------------------------------------------------------------------------
 
-const storeState = { loading: false, query: '', lang: 'pt', page: 1, more: { gutenberg: true, archive: true } };
+const storeState = { loading: false, query: '', lang: 'pt', page: 1, more: { gutenberg: true, archive: true, bdebooks: true } };
 
 function storeEls() {
   return {
@@ -3327,6 +3330,12 @@ async function searchArchive(query, lang, page = 1) {
     pdfUrl: null,
     downloads: doc.downloads || 0,
   }));
+}
+
+async function searchBdebooksSource(query, page = 1) {
+  const { items, hasMore } = await searchBdebooks(query, { page });
+  storeState.more.bdebooks = hasMore;
+  return items;
 }
 
 async function archiveFileUrls(identifier) {
@@ -3451,7 +3460,7 @@ function buildStoreCard(item) {
   author.textContent = item.author || 'Autor desconhecido';
   const badge = document.createElement('span');
   badge.className = 'store-badge';
-  badge.textContent = item.source;
+  badge.textContent = item.rights ? `${item.source} · ${item.rights}` : item.source;
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'store-download';
@@ -3475,7 +3484,7 @@ async function runStoreSearch(query, append = false) {
     storeState.query = query;
     storeState.lang = lang?.value ?? 'pt';
     storeState.page = 1;
-    storeState.more = { gutenberg: true, archive: true };
+    storeState.more = { gutenberg: true, archive: true, bdebooks: true };
   } else {
     storeState.page += 1;
   }
@@ -3485,20 +3494,22 @@ async function runStoreSearch(query, append = false) {
   const render = (items) => {
     found += items.length;
     for (const item of items) grid.append(buildStoreCard(item));
-    if (found) status.textContent = `${found} livros em domínio público. Baixar coloca direto na estante.`;
+    if (found) status.textContent = `${found} livros livres para baixar. Baixar coloca direto na estante.`;
   };
   const done = () => {
     settled += 1;
-    if (settled < 2) return;
+    if (settled < 3) return;
     storeState.loading = false;
     if (loader) loader.hidden = true;
     if (!found && !append) status.textContent = 'Nada encontrado. Tenta outro título ou autor, ou muda o idioma.';
     const moreBtn = $('#store-more');
-    if (moreBtn) moreBtn.hidden = !(storeState.more.gutenberg || storeState.more.archive);
+    if (moreBtn) moreBtn.hidden = !(storeState.more.gutenberg || storeState.more.archive || storeState.more.bdebooks);
   };
   // Cada fonte entra na grade assim que responde; uma lenta não trava a outra.
   if (storeState.more.archive) searchArchive(storeState.query, language, storeState.page).then(render, () => {}).finally(done); else done();
   if (storeState.more.gutenberg) searchGutenberg(storeState.query, language, storeState.page).then(render, () => {}).finally(done); else done();
+  // BDeBooks só em português: nos outros idiomas a fonte nem é chamada.
+  if (language === 'pt' && storeState.more.bdebooks) searchBdebooksSource(storeState.query, storeState.page).then(render, () => {}).finally(done); else done();
 }
 
 /** Troca a tela do menu inferior (configurações entram pela engrenagem). */
